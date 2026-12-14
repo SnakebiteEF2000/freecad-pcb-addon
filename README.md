@@ -44,6 +44,7 @@ Restart FreeCAD; the workbench appears as **Solder Stencil**.
 2. **Import Gerbers** (toolbar or *Stencil* menu): choose the fabrication output directory, e.g. `tests/fixtures/flarm-bridge/`.
    - Layers are detected from the KiCad job file (`.gbrjob`), the X2 attributes inside the files, or the file names. Every path can be overridden.
    - Pick the preview layers (copper, silk, paste) and press **OK**. A `PCB` object (the bare board, with holes) and the flat previews appear.
+   - **Center board on origin** (on by default) moves the board so the centre of its Edge.Cuts bounding box (without an outline: of all imported layers) is at X/Y 0; the board top stays at z = 0. Untick it to keep the Gerber coordinates. It can be changed later with the `PCB` property `CenterOnOrigin`; the previews, stencils, jigs and exports follow, and `OriginOffset` shows the shift applied to the file coordinates. Pad ids and overrides do not change.
 3. Select the `PCB` object and click **Create stencil**. A plate with one opening per paste pad, four mounting holes and an engraved label is built on top of the board, and the stencil task panel opens.
 4. Adjust the stencil in the task panel (double-click the stencil or use **Edit stencil** to reopen it) or in the property editor:
    - The task panel has one tab per group below. **Apply** recomputes and keeps the panel open; **Cancel** reverts everything applied since it opened.
@@ -72,6 +73,7 @@ Restart FreeCAD; the workbench appears as **Solder Stencil**.
 
 | Setting | Default |
 |---|---|
+| Board position | centred on the origin (`CenterOnOrigin`; documents from before this option keep the Gerber coordinates) |
 | Printed thickness | `LayerHeight` 0.1 mm x `LayerCount` 2 = 0.2 mm |
 | Reference (metal) thickness | 0.12 mm |
 | Nozzle / min opening | 0.4 mm / 2 x nozzle = 0.8 mm |

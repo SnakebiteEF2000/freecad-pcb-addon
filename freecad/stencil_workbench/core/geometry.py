@@ -81,6 +81,20 @@ def bbox_overlap(a, b, margin=0.0):
     )
 
 
+def centering_offset(outline_box, extents=()):
+    """(dx, dy) that moves the board centre to the origin: the centre of the
+    outline bbox, or without an outline the centre of the union of `extents`
+    (bboxes of all other layers; None entries are skipped). (0, 0) if there is
+    nothing to centre."""
+    box = outline_box
+    if box is None:
+        for b in extents:
+            box = bbox_union(box, b)
+    if box is None:
+        return (0.0, 0.0)
+    return (-(box[0] + box[2]) / 2.0, -(box[1] + box[3]) / 2.0)
+
+
 def clean_ring(ring, eps=1e-7):
     """Drop consecutive duplicate points and the closing duplicate."""
     out = []

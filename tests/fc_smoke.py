@@ -10,6 +10,7 @@ code is 0 on success and 1 on failure. Exports go to $STENCIL_SMOKE_OUT
 """
 
 import os
+import re
 import sys
 import tempfile
 import time
@@ -41,6 +42,7 @@ from freecad.stencil_workbench.core import writers  # noqa: E402
 from freecad.stencil_workbench.fcad import export, jig, shapes, source, stencil  # noqa: E402
 
 RESULTS = []
+BOARD_CENTRE = (123.3, -124.125)  # centre of the fixture's Edge.Cuts bbox (100.0, -148.4)..(146.6, -99.85)
 
 
 def check(name, cond, detail=""):
@@ -97,8 +99,45 @@ def document_stage():
     for p in previews:
         ok = p.isValid() and (len(p.Shape.Faces) > 0 or p.Role == "paste_bottom")
         check("preview %s" % p.Role, ok, "%d faces, z=%.2f" % (len(p.Shape.Faces), p.Shape.BoundBox.ZMin if p.Shape.Faces else 0))
+
+    # CenterOnOrigin (default on): the outline bbox centre is moved to the origin
+    off = src.OriginOffset
+    bb = src.Shape.BoundBox
+    check("centred on import: OriginOffset = -board centre",
+          src.CenterOnOrigin and near((off.x, off.y, off.z), (-BOARD_CENTRE[0], -BOARD_CENTRE[1], 0.0)), off)
+    check("centred on import: board bbox centre at the origin, top at z = 0, bottom at -1.6",
+          near((bb.Center.x, bb.Center.y), (0.0, 0.0)) and near((bb.ZMax, bb.ZMin), (0.0, -1.6)),
+          "%s, z %.3f..%.3f" % (bb.Center, bb.ZMin, bb.ZMax))
+    shown = [p for p in previews if p.Shape.Faces]
+    before = {p.Name: bbox6(p) for p in shown}
+    src.CenterOnOrigin = False
+    doc.recompute()
+    bb = src.Shape.BoundBox
+    check("CenterOnOrigin off: Gerber coordinates, OriginOffset 0",
+          near((bb.XMin, bb.Center.x, bb.Center.y, bb.ZMax), (100.0, BOARD_CENTRE[0], BOARD_CENTRE[1], 0.0))
+          and src.OriginOffset.Length == 0 and src.isValid(), "%s, offset %s" % (bb.Center, src.OriginOffset))
+    check("CenterOnOrigin off: previews follow",
+          all(p.isValid() and shifted(before[p.Name], bbox6(p), BOARD_CENTRE) for p in shown), [p.Name for p in shown])
     print("   %.2fs" % (time.time() - t))
     return doc
+
+
+def warning_kinds(text):
+    return re.sub(r"\s*\([^)]*\)", "", text)
+
+
+def near(a, b, tol=1e-4):
+    return all(abs(x - y) < tol for x, y in zip(a, b))
+
+
+def bbox6(obj):
+    bb = obj.Shape.BoundBox
+    return (bb.XMin, bb.YMin, bb.ZMin, bb.XMax, bb.YMax, bb.ZMax)
+
+
+def shifted(before, after, d, tol=1e-4):
+    """after == before moved by (dx, dy) in XY, same Z."""
+    return near(after, (before[0] + d[0], before[1] + d[1], before[2], before[3] + d[0], before[4] + d[1], before[5]), tol)
 
 
 def solid_ok(obj):
@@ -276,6 +315,111 @@ def alignment_stage(doc):
     print("   %.2fs" % (time.time() - t))
 
 
+def origin_stage(doc):
+    """Flip CenterOnOrigin back on with every kind of object in the document:
+    each must recompute valid and move by exactly the offset, with pad ids,
+    overrides, pin holes and the report (apart from x/y) unchanged."""
+    import Part
+
+    t = stage("center on origin: flip with previews, stencils, pocket, rim, pins and jig")
+    src = stencil.find_sources(doc)[0]
+    st = doc.getObject("Stencil")
+    st.PadOverrides = ["U3#2=off", "C8#1=-0.05"]
+    align = doc.getObject("StencilAlign")  # None + pins 210/211 after the alignment stage; pocket + pins here
+    align.AlignmentMode = "Pocket"
+    doc.recompute()
+    objs = [o for o in doc.Objects if getattr(o, "Type", "").startswith("Stencil") and hasattr(o, "Shape")]
+    objs = [o for o in objs if not o.Shape.isNull() and o.Shape.Faces]
+    stencils = [o for o in objs if o.Type == stencil.Stencil.TYPE]
+
+    def snapshot(o):
+        shp = o.Shape
+        snap = {"bbox": bbox6(o), "solids": len(shp.Solids), "size": shp.Volume if shp.Solids else shp.Area}
+        if o in stencils:
+            snap.update(counts=(o.PadCount, o.ApertureCount, o.OpeningCount, len(o.Warnings)),
+                        pins=list(o.PinHolesUsed), report=report_rows(o))
+        return snap
+
+    before = {o.Name: snapshot(o) for o in objs}
+    check("off: override U3#2=off applied", st.ApertureCount == 115, describe(st))
+    check("off: StencilAlign pocket + pins, StencilAlignBottom rim + peg",
+          align.AlignmentMode == "Pocket" and list(align.PinHolesUsed) == [210, 211] and solid_ok(align)
+          and doc.getObject("StencilAlignBottom").AlignmentMode == "Rim", describe(align))
+    src.CenterOnOrigin = True
+    doc.recompute()
+    d = (src.OriginOffset.x, src.OriginOffset.y)
+    check("on again: OriginOffset", near(d, (-BOARD_CENTRE[0], -BOARD_CENTRE[1]), 1e-9), d)
+    for o in objs:
+        b, a = before[o.Name], snapshot(o)
+        ok = (o.isValid() and o.Shape.isValid() and a["solids"] == b["solids"]
+              and abs(a["size"] - b["size"]) <= 1e-6 * max(b["size"], 1.0) and shifted(b["bbox"], a["bbox"], d))
+        check("%s: valid, moved by the offset, same size" % o.Name, ok,
+              "solids %d, size %.4f -> %.4f" % (a["solids"], b["size"], a["size"]))
+    for o in stencils:
+        b, a = before[o.Name], snapshot(o)
+        same = a["counts"] == b["counts"] and a["pins"] == b["pins"] and list(a["report"]) == list(b["report"])
+        diffs = []
+        for pad, row in a["report"].items():
+            old = b["report"][pad]
+            if not near((float(row["x"]), float(row["y"])), (float(old["x"]) + d[0], float(old["y"]) + d[1]), 2e-3):
+                diffs.append((pad, "x/y", old["x"], old["y"], row["x"], row["y"]))
+            diffs.extend((pad, k, old[k], row[k]) for k in row if k not in ("x", "y", "warnings") and row[k] != old[k])
+            # Warnings are compared without their (details): pads exactly as wide as the min opening
+            # (0.8 mm) measure 0.8 +- 1e-14 depending on position, and UniformOffset then words the same
+            # "not inset" result as "(not inset)" or "(inset 0.000 mm, ...)"; every number above must match.
+            if warning_kinds(row["warnings"]) != warning_kinds(old["warnings"]):
+                diffs.append((pad, "warnings", old["warnings"], row["warnings"]))
+        check("%s: pad ids, counts, pins, overrides unchanged; report x/y shifted" % o.Name, same and not diffs,
+              (b["counts"], a["counts"], a["pins"], diffs[:6]))
+    bot = doc.getObject("StencilAlignBottom")
+    check("bottom: mirrored peg moved with the board",
+          inside(bot.Shape, 128.8 + d[0], -143.4 + d[1], -0.8) and not inside(bot.Shape, 128.8, -143.4, -0.8))
+    holes = source.board_data(src).holes
+    check("drill holes in model coordinates", near((holes[210].x, holes[210].y), (103.9 + d[0], -144.55 + d[1]), 1e-9))
+
+    # exports are written in the same, centred coordinates
+    dxf = export.export(st, "DXF", os.path.join(OUT, "StencilCentred.dxf"))
+    with open(dxf) as fh:
+        rings = writers.read_dxf_polylines(fh.read())
+
+    def ring_centre(ring):
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        return ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
+
+    check("DXF: board and plate outline centred on the origin",
+          near(ring_centre(rings["BOARD"][0]), (0.0, 0.0), 1e-3) and near(ring_centre(rings["OUTLINE"][0]), (0.0, 0.0), 1e-3),
+          (ring_centre(rings["BOARD"][0]), ring_centre(rings["OUTLINE"][0])))
+    step = export.export(st, "STEP", os.path.join(OUT, "StencilCentred.step"))
+    bb = Part.read(step).BoundBox
+    check("STEP: plate centred on the origin, z 0..thickness",
+          near((bb.Center.x, bb.Center.y, bb.ZMin, bb.ZMax), (0.0, 0.0, 0.0, st.Thickness.Value), 1e-3), bb)
+    st.PadOverrides = []
+    align.AlignmentMode = "None"  # the state the export stage expects
+    doc.recompute()
+
+    # pre-feature documents: a restored PcbSource without the property stays in Gerber coordinates
+    ls = layers.detect_layers(FIXTURE)
+    ldoc = App.newDocument("LegacySource")
+    legacy = source.make_pcb_source(ldoc, ls)
+    for name in ("CenterOnOrigin", "OriginOffset"):
+        legacy.removeProperty(name)
+    legacy.Proxy.onDocumentRestored(legacy)
+    # without an outline the extent of all other layers is centred (copper/silk/paste/drills, from the fixture)
+    bare = source.make_pcb_source(ldoc, ls, name="NoOutline")
+    bare.Outline = ""
+    ldoc.recompute()
+    bb = legacy.Shape.BoundBox
+    check("restored pre-feature source: CenterOnOrigin off, Gerber coordinates",
+          legacy.CenterOnOrigin is False and legacy.isValid() and near((bb.XMin, bb.Center.y), (100.0, BOARD_CENTRE[1])),
+          (legacy.CenterOnOrigin, bb.XMin))
+    off = bare.OriginOffset
+    check("no outline: centre of all layer extents",
+          bare.isValid() and near((off.x, off.y), ((-100.19 - 146.0995) / 2, (148.185 + 100.065) / 2), 1e-9), off)
+    App.closeDocument(ldoc.Name)
+    App.setActiveDocument(doc.Name)
+    print("   %.2fs" % (time.time() - t))
+
+
 def export_stage(doc):
     import xml.etree.ElementTree as ET
 
@@ -351,6 +495,10 @@ def persistence_stage(doc):
     check("all objects valid after reopen + recompute", not bad, bad)
     m = doc.getObject("StencilMetal")
     check("metal thickness kept across save/load", abs(m.Thickness.Value - 0.15) < 1e-9, m.Thickness.Value)
+    src = stencil.find_sources(doc)[0]
+    bb = src.Shape.BoundBox
+    check("CenterOnOrigin kept across save/load", src.CenterOnOrigin and near((bb.Center.x, bb.Center.y), (0.0, 0.0)),
+          (src.CenterOnOrigin, bb.Center))
     print("   %.2fs" % (time.time() - t))
     return doc
 
@@ -364,6 +512,7 @@ def main():
         stencil_stage(doc)
         scaling_stage(doc)
         alignment_stage(doc)
+        origin_stage(doc)
         export_stage(doc)
         doc = persistence_stage(doc)
     except Exception:
