@@ -333,7 +333,7 @@ def test_errors():
 def test_fixture_files_parse_without_warnings(name):
     layer = gerber.parse_gerber_file(fixture(name))
     assert layer.warnings == []
-    for dark, shapes in layer.polygons():
+    for _dark, shapes in layer.polygons():
         for _, ring in shapes:
             assert len(ring) >= 3
 

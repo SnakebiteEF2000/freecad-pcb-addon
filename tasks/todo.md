@@ -31,7 +31,8 @@
   - `gui/task_stencil.py` (tabs per property group, drill-hole picker, report table with editable overrides, Apply/OK/Cancel in one undo transaction), `Stencil_Edit`, double-click editing
 - [x] M10 Export: STEP, STL, 3MF, DXF, SVG
   - `core/writers.py` (own SVG and DXF R12 writers, tested), `fcad/export.py` (STEP, STL/3MF via MeshPart, DXF/SVG layout layers), `Stencil_Export*` commands
-- [ ] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
+- [x] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
+  - Smoke test covers every alignment mode, the jig, validity/solid count, 116 apertures (no merged overlaps) and all export formats; README features/install/defaults/limitations; package.xml URLs -> freecad-pcb-addon
 
 ## Workflow (2026-12-14)
 - One feature branch per milestone, stacked on the previous milestone branch: `feat/m1-scaffold` (from `main`), `feat/m2-gerber-parser`, ... No commits to `main`, no push.
