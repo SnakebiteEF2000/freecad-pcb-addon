@@ -37,7 +37,7 @@ except ImportError:
 import FreeCAD as App  # noqa: E402
 
 from freecad.stencil_workbench.core import excellon, gerber, layers  # noqa: E402
-from freecad.stencil_workbench.fcad import shapes, source  # noqa: E402
+from freecad.stencil_workbench.fcad import shapes, source, stencil  # noqa: E402
 
 RESULTS = []
 
@@ -100,12 +100,73 @@ def document_stage():
     return doc
 
 
+def solid_ok(obj):
+    shp = obj.Shape
+    return obj.isValid() and not shp.isNull() and shp.isValid() and len(shp.Solids) == 1
+
+
+def describe(obj):
+    shp = obj.Shape
+    return "valid=%s solids=%d pads=%d apertures=%d openings=%d vol=%.1f warnings=%s" % (
+        shp.isValid(), len(shp.Solids), obj.PadCount, obj.ApertureCount, obj.OpeningCount, shp.Volume,
+        list(obj.Warnings))
+
+
+def stencil_stage(doc):
+    t = stage("stencil: plate, apertures, holes, label, overrides, windowpanes")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top")
+    doc.recompute()
+    check("top stencil single valid solid", solid_ok(st), describe(st))
+    check("116 apertures", st.PadCount == 116 and st.ApertureCount == 116, describe(st))
+    # Overlapping apertures would merge into fewer openings; report the number.
+    check("openings == apertures (no merged overlaps)", st.OpeningCount == 116, st.OpeningCount)
+    top = [f for f in st.Shape.Faces if abs(f.BoundBox.ZMin - st.Thickness.Value) < 1e-6
+           and abs(f.BoundBox.ZMax - st.Thickness.Value) < 1e-6]
+    inner = sum(len(f.Wires) - 1 for f in top)
+    engraved = [f for f in st.Shape.Faces if abs(f.BoundBox.ZMax - (st.Thickness.Value - st.LabelDepth.Value)) < 1e-6
+                and abs(f.BoundBox.ZMin - f.BoundBox.ZMax) < 1e-9]
+    check("label engraved", len(engraved) > 0, "%d engraved floor faces" % len(engraved))
+    # each engraved letter floor is one more hole in the top face
+    check("top face: 116 apertures + 4 mounting holes", inner - len(engraved) == 120,
+          "%d holes in the top face, %d of them label" % (inner, len(engraved)))
+
+    st.PadOverrides = ["U3#2=off", "R4=off", "C8#1=-0.05"]
+    st.GlobalApertureOffset = -0.02
+    doc.recompute()
+    check("overrides: 3 pads disabled", solid_ok(st) and st.ApertureCount == 113, describe(st))
+    st.PadOverrides = []
+    st.GlobalApertureOffset = 0.0
+    st.WindowpaneEnabled = True
+    doc.recompute()
+    # D1 pads (2.5 x 2.3 mm) and U3#2 (FreePoly, 6.7 mm^2) are >= 4 mm^2
+    check("windowpanes split large pads", solid_ok(st) and st.ApertureCount > 116, describe(st))
+    st.WindowpaneEnabled = False
+    st.SizeMode = "Fixed"
+    st.OuterSizeX = 120
+    st.OuterSizeY = 100
+    doc.recompute()
+    bb = st.Shape.BoundBox
+    check("fixed outer size", solid_ok(st) and abs(bb.XLength - 120) < 1e-6 and abs(bb.YLength - 100) < 1e-6,
+          "%.2f x %.2f" % (bb.XLength, bb.YLength))
+    st.SizeMode = "Border"
+    doc.recompute()
+
+    bot = stencil.make_stencil(doc, src, "Bottom", "StencilBottom")
+    doc.recompute()
+    check("bottom stencil (empty paste) builds", solid_ok(bot) and bot.ApertureCount == 0, describe(bot))
+    check("bottom stencil warns about missing pads", any("no paste pads" in w for w in bot.Warnings))
+    print("   %.2fs" % (time.time() - t))
+    return st
+
+
 def main():
     print("repo %s\nout  %s\nFreeCAD %s" % (REPO, OUT, ".".join(App.Version()[:3])))
     os.makedirs(OUT, exist_ok=True)
     try:
         geometry_stage()
-        document_stage()
+        doc = document_stage()
+        stencil_stage(doc)
     except Exception:
         traceback.print_exc()
         RESULTS.append(("exception", False))

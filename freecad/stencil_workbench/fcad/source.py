@@ -61,6 +61,20 @@ def load_drill(path, plated):
     return _cached(path, ("drill", plated), lambda p: excellon.parse_excellon_file(p, plated))
 
 
+def pad_shapes(src, side):
+    """[(Pad, Part shape)] for the paste layer of one side, cached per file.
+    Callers must not modify the returned shapes in place."""
+    prop = "PasteTop" if side == "Top" else "PasteBottom"
+    path = getattr(src, prop)
+    if not _existing(path):
+        return []
+
+    def build(p):
+        return [(pad, shapes.pad_shape(pad)) for pad in load_gerber(p).pads()]
+
+    return _cached(path, "pad_shapes", build)
+
+
 # -------------------------------------------------------------- board data
 
 

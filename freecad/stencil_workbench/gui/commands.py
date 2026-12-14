@@ -36,6 +36,39 @@ def _import():
     Gui.Control.showDialog(ImportTaskPanel())
 
 
+def _selected_or_only_source():
+    import FreeCAD as App
+
+    from ..fcad import stencil
+
+    doc = App.ActiveDocument
+    if doc is None:
+        return None
+    for o in Gui.Selection.getSelection():
+        if getattr(o, "Type", "") == "StencilPcbSource":
+            return o
+    sources = stencil.find_sources(doc)
+    return sources[0] if len(sources) == 1 else None
+
+
+def _create_stencil():
+    import FreeCAD as App
+
+    from ..fcad import stencil
+
+    src = _selected_or_only_source()
+    if src is None:
+        App.Console.PrintError("Select the PCB source (imported Gerbers) first.\n")
+        return
+    doc = src.Document
+    doc.openTransaction("Create stencil")
+    obj = stencil.make_stencil(doc, src)
+    doc.recompute()
+    doc.commitTransaction()
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(obj)
+
+
 _COMMANDS = {
     "Stencil_Import": _Command(
         "StencilImport.svg",
@@ -44,11 +77,18 @@ _COMMANDS = {
         _import,
         _no_task_dialog,
     ),
+    "Stencil_Create": _Command(
+        "Stencil.svg",
+        "Create stencil",
+        "Create a parametric solder-paste stencil from the selected (or only) PCB source",
+        _create_stencil,
+        lambda: _no_task_dialog() and _selected_or_only_source() is not None,
+    ),
 }
 
 # Command names shown in the toolbar and menu, in order.
-TOOLBAR = ["Stencil_Import"]
-MENU = ["Stencil_Import"]
+TOOLBAR = ["Stencil_Import", "Stencil_Create"]
+MENU = ["Stencil_Import", "Stencil_Create"]
 
 
 def register():

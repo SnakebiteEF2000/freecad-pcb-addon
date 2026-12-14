@@ -3,3 +3,29 @@
 FreeCAD 1.0+ workbench that imports KiCad Gerber/Excellon output and generates parametric solder-paste stencils (3D-printed or metal).
 
 Work in progress: see `tasks/todo.md` for the milestone plan.
+
+## Install (development checkout)
+
+FreeCAD loads add-ons from its user `Mod` directory. Find yours in the FreeCAD Python console with `App.getUserAppDataDir()`; on macOS with FreeCAD 26.3 it is `~/Library/Application Support/FreeCAD/v26-3/Mod`.
+
+```sh
+ln -s /path/to/this/checkout "$HOME/Library/Application Support/FreeCAD/v26-3/Mod/SolderStencil"
+```
+
+Restart FreeCAD; the workbench appears as **Solder Stencil**. To try it without installing, start FreeCAD with `-M /path/to/this/checkout`.
+
+## Quick start
+
+1. Switch to the **Solder Stencil** workbench.
+2. **Import Gerbers** (toolbar or *Stencil* menu): choose the fabrication output directory, e.g. `tests/fixtures/flarm-bridge/`.
+   - Layers are detected from the KiCad job file (`.gbrjob`), the X2 attributes inside the files, or the file names. Every path can be overridden.
+   - Pick the preview layers (copper, silk, paste) and press **OK**. A `PCB` object (the bare board, with holes) and the flat previews appear.
+3. Select the `PCB` object and click **Create stencil**. A plate with one opening per paste pad, four mounting holes and an engraved label is built on top of the board.
+4. Adjust the stencil in the property editor; the model recomputes:
+   - *Stencil*: `Side` (Top/Bottom, bottom is mirrored), `Thickness`.
+   - *Size*: `SizeMode` Border/Fixed, `Border`, `OuterSizeX/Y`, `CornerRadius`.
+   - *Apertures*: `GlobalApertureOffset` (mm, negative shrinks) and `PadOverrides`, one line per pad: `U3#2=off`, `R4#1=-0.05`, or a whole component `U1=-0.03`. Pad ids are `<reference>#<n>`.
+   - *Windowpane*: split pads larger than `WindowpaneMinArea` into panes.
+   - *Mounting*, *Label*: corner holes, engraved text (`{project} {side} {thickness}` placeholders).
+   - *Result*: pad, aperture and opening counts, warnings.
+5. Export: select the stencil and use FreeCAD's *File → Export* for STEP, STL or 3MF.

@@ -66,7 +66,21 @@ def import_panel_checks():
     return src
 
 
-HOOKS = [workbench_checks, import_panel_checks]
+def create_stencil_checks():
+    doc = App.ActiveDocument
+    src = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilPcbSource"][0]
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(src)
+    Gui.runCommand("Stencil_Create")
+    st = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilStencil"]
+    check("Stencil_Create command", len(st) == 1, [o.Name for o in doc.Objects])
+    st = st[0]
+    check("stencil built", st.Shape.isValid() and st.ApertureCount == 116, (st.ApertureCount, list(st.Warnings)))
+    check("stencil view provider", st.ViewObject.Proxy.__class__.__name__ == "ViewProviderStencil")
+    return st
+
+
+HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks]
 
 
 def main():

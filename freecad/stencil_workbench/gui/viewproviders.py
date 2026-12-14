@@ -9,6 +9,7 @@ PREVIEW_COLORS = {
     "paste": (0.60, 0.62, 0.66),
 }
 BOARD_COLOR = (0.10, 0.45, 0.18)
+STENCIL_COLOR = (0.72, 0.75, 0.78)
 
 
 def _style(vobj, color, transparency=0, display_mode=None):
@@ -62,9 +63,14 @@ class ViewProviderLayerPreview(_ViewProvider):
         _style(vobj, PREVIEW_COLORS.get(kind, (0.5, 0.5, 0.5)), 0, "Shaded")
 
 
+class ViewProviderStencil(_ViewProvider):
+    ICON = "Stencil.svg"
+
+
 _KINDS = {
     "source": (ViewProviderPcbSource, BOARD_COLOR, 60),
     "preview": (ViewProviderLayerPreview, None, 0),
+    "stencil": (ViewProviderStencil, STENCIL_COLOR, 0),
 }
 
 
