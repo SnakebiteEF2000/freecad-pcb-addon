@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# FreeCAD backups and outputs
+*.FCBak
+*.FCStd1
+/out/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/

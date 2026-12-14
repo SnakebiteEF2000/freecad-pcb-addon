@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
+  <name>Solder Stencil</name>
+  <description>Import KiCad Gerber/Excellon files and generate parametric solder-paste stencils (3D-printed or metal) with print auto-scaling, IPC-7525 area-ratio report, alignment features (pocket, rim, pins, jig) and STEP/STL/3MF/DXF/SVG export.</description>
+  <version>0.1.0</version>
+  <date>2026-12-14</date>
+  <maintainer email="SnakebiteEF2000@users.noreply.github.com">SnakebiteEF2000</maintainer>
+  <license file="LICENSE">LGPL-2.1-or-later</license>
+  <url type="repository" branch="main">https://github.com/SnakebiteEF2000/freecad-solder-stencil-plugin</url>
+  <url type="readme">https://github.com/SnakebiteEF2000/freecad-solder-stencil-plugin/blob/main/README.md</url>
+  <icon>freecad/stencil_workbench/resources/icons/StencilWorkbench.svg</icon>
+  <freecadmin>1.0.0</freecadmin>
+  <pythonmin>3.10</pythonmin>
+  <tag>PCB</tag>
+  <tag>Gerber</tag>
+  <tag>KiCad</tag>
+  <tag>stencil</tag>
+  <tag>solder paste</tag>
+
+  <content>
+    <workbench>
+      <name>Solder Stencil</name>
+      <classname>StencilWorkbench</classname>
+      <subdirectory>./</subdirectory>
+      <icon>freecad/stencil_workbench/resources/icons/StencilWorkbench.svg</icon>
+      <freecadmin>1.0.0</freecadmin>
+    </workbench>
+  </content>
+</package>

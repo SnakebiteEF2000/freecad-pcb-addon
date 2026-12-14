@@ -11,7 +11,8 @@
 - Parametric FeaturePython objects (recompute on property change)
 
 ## Milestones
-- [ ] M1 Scaffold: package.xml, InitGui.py, workbench, icons, `freecad/stencil/` package
+- [x] M1 Scaffold: package.xml, workbench, icons, project setup (.gitignore, LICENSE placeholder, CONTRIBUTING, CI)
+  - Deviation: new-style namespace package `freecad/stencil_workbench/` with `init_gui.py` (FreeCAD loads it as an Ext mod via pkgutil; verified loader source in FreeCAD 26.3) instead of `InitGui.py` + `freecad/stencil/`. Icons live in `freecad/stencil_workbench/resources/icons/` so they ship with the package.
 - [ ] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
 - [ ] M3 Excellon parser: tools, holes, slots, units/zeros
 - [ ] M4 Gerber → Part geometry (faces/wires), KiCad job-file / filename auto-detection of layers
@@ -22,6 +23,10 @@
 - [ ] M9 Task panel UI for all parameters + per-pad warning list
 - [ ] M10 Export: STEP, STL, 3MF, DXF, SVG
 - [ ] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
+
+## Workflow (2026-12-14)
+- One feature branch per milestone, stacked on the previous milestone branch: `feat/m1-scaffold` (from `main`), `feat/m2-gerber-parser`, ... No commits to `main`, no push.
+- PR description per branch in `tasks/prs/<branch>.md`.
 
 ## Verification
 - Parser tests vs. hand-checked KiCad Gerbers
