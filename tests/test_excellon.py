@@ -101,3 +101,15 @@ def test_errors_and_warnings():
         excellon.parse_excellon("M48\nMETRIC\n%\nT5\nX1Y1\nM30\n")
     f = excellon.parse_excellon("M48\nMETRIC\nT1C1\n%\nT1\nX1.0Y1.0\n")
     assert any("M30" in w for w in f.warnings)
+
+
+def test_bbox_and_translated():
+    text = "M48\nMETRIC\nT1C1.0\nT2C0.6\n%\nG90\nT1\nX1.0Y2.0\nT2\nX4.0Y2.0G85X6.0Y5.0\nM30\n"
+    f = excellon.parse_excellon(text, plated=False)
+    assert f.bbox() == pytest.approx((0.5, 1.5, 6.3, 5.3))
+    assert excellon.DrillFile().bbox() is None
+    t = f.translated(-3.0, 1.0)
+    assert [(h.x, h.y, h.diameter, h.plated, h.tool) for h in t.holes] == [(-2.0, 3.0, 1.0, False, 1)]
+    assert [(s.start, s.end, s.diameter) for s in t.slots] == [((1.0, 3.0), (3.0, 6.0), 0.6)]
+    assert t.bbox() == pytest.approx((-2.5, 2.5, 3.3, 6.3))
+    assert (f.holes[0].x, f.slots[0].start) == (1.0, (4.0, 2.0))  # original untouched

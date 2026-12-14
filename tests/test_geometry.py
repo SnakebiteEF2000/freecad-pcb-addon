@@ -68,3 +68,16 @@ def test_segment_mirror_keeps_arc_geometry():
     m = s.mirrored_x(0.0)
     assert m.start == (-1.0, 0.0) and m.end == (0.0, 1.0) and m.clockwise
     assert m.length() == pytest.approx(s.length())
+
+
+def test_centering_offset_uses_the_outline_bbox():
+    outline = (100.0, -148.4, 146.6, -99.85)
+    other = (0.0, 0.0, 500.0, 500.0)  # ignored while there is an outline
+    assert g.centering_offset(outline, [other]) == pytest.approx((-123.3, 124.125))
+
+
+def test_centering_offset_falls_back_to_all_extents():
+    boxes = [None, (0.0, 0.0, 2.0, 1.0), (-4.0, 0.5, 1.0, 3.0), None]
+    assert g.centering_offset(None, boxes) == pytest.approx((1.0, -1.5))
+    assert g.centering_offset(None, []) == (0.0, 0.0)
+    assert g.centering_offset(None, [None]) == (0.0, 0.0)

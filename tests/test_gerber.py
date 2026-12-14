@@ -364,6 +364,53 @@ def test_fixture_outline():
     assert g.ring_area(outline.outer_ring()) == pytest.approx(expected, rel=1e-4)
 
 
+
+def test_fixture_layer_translated_keeps_pad_ids():
+    layer = gerber.parse_gerber_file(fixture("F_Paste.gtp"))
+    dx, dy = -123.3, 124.125
+    moved = layer.translated(dx, dy)
+    pads, moved_pads = layer.pads(), moved.pads()
+    assert [p.id for p in moved_pads] == [p.id for p in pads]
+    assert [p.component for p in moved_pads] == [p.component for p in pads]
+    for p, q in zip(pads, moved_pads):
+        assert q.position == pytest.approx((p.position[0] + dx, p.position[1] + dy))
+    box, mbox = layer.bbox(), moved.bbox()
+    assert mbox == pytest.approx((box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy))
+    assert layer.pads()[0].position == pytest.approx(pads[0].position)  # original untouched
+
+
+def test_fixture_outline_translated_and_centring_offset():
+    layer = gerber.parse_gerber_file(fixture("Edge_Cuts.gm1"))
+    dx, dy = g.centering_offset(gerber.extract_outline(layer).bbox())
+    assert (dx, dy) == pytest.approx((-123.3, 124.125))
+    centred = gerber.extract_outline(layer.translated(dx, dy))
+    assert centred.bbox() == pytest.approx((-23.3, -24.275, 23.3, 24.275))
+
+
+def test_translated_region_line_and_arc():
+    layer = parse(
+        "%ADD10C,0.2*%\nG36*\nX0Y0D02*\nX1000000Y0D01*\nX1000000Y1000000D01*\nX0Y1000000D01*\nX0Y0D01*\nG37*\n"
+        "D10*\nX3000000Y0D02*\nX4000000Y0D01*\nG75*\nG03X5000000Y1000000I0J1000000D01*\n"
+    )
+    moved = layer.translated(2.0, -3.0)
+    assert [f.kind for f in moved.features] == ["region", "line", "arc"]
+    for f, m in zip(layer.features, moved.features):
+        box = f.bbox()
+        assert m.bbox() == pytest.approx((box[0] + 2.0, box[1] - 3.0, box[2] + 2.0, box[3] - 3.0))
+    assert moved.features[2].segments[0].center == pytest.approx((6.0, -2.0))
+
+
+def test_fixture_centring_offset_without_outline():
+    """Without an outline the centre is that of every other layer's extent
+    (paste, copper, silk, drills): here x from silk top/copper, y from silk top."""
+    from freecad.stencil_workbench.core import excellon
+
+    boxes = [gerber.parse_gerber_file(fixture(n)).bbox()
+             for n in ("F_Paste.gtp", "B_Paste.gbp", "F_Cu.gtl", "B_Cu.gbl", "F_Silkscreen.gto", "B_Silkscreen.gbo")]
+    boxes += [excellon.parse_excellon_file(fixture(n)).bbox() for n in ("PTH.drl", "NPTH.drl")]
+    assert boxes[1] is None  # empty bottom paste is skipped
+    assert g.centering_offset(None, boxes) == pytest.approx(((-100.19 - 146.0995) / 2, (148.185 + 100.065) / 2))
+
 def test_outline_chaining_reverses_segments():
     segs = [
         g.Segment("line", (0, 0), (1, 0)),

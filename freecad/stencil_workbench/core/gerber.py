@@ -402,6 +402,10 @@ class GerberLayer:
         """[(dark, [(exposure, ring), ...])] per feature, in file order."""
         return [(f.dark, f.shapes(tol)) for f in self.features]
 
+    def translated(self, dx, dy):
+        """Copy with every feature moved by (dx, dy); order (and so pad ids) kept."""
+        return replace(self, features=[f.translated(dx, dy) for f in self.features], warnings=list(self.warnings))
+
     def pads(self, tol=g.DEFAULT_TOL):
         """Dark features as Pads with stable ids.
 

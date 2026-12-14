@@ -56,6 +56,11 @@ class ImportTaskPanel:
         self.thickness.setSuffix(" mm")
         self.thickness.setValue(1.6)
         form.addRow("Board thickness", self.thickness)
+        self.center = QtGui.QCheckBox("Center board on origin")
+        self.center.setChecked(True)
+        self.center.setToolTip("Move the board centre (outline bounding box) to X/Y 0; off keeps the Gerber "
+                               "coordinates. Can be changed later with the PCB's CenterOnOrigin property.")
+        form.addRow("", self.center)
         root.addLayout(form)
 
         prev = QtGui.QGroupBox("Preview layers (flat, colored)")
@@ -135,7 +140,8 @@ class ImportTaskPanel:
         roles = [r for r, cb in self.preview_checks.items() if cb.isChecked() and cb.isEnabled() and r in ls.files]
         doc.openTransaction("Import Gerbers")
         try:
-            src, _, _ = source.import_directory(doc, self.dir_edit.text(), roles, layerset=ls)
+            src, _, _ = source.import_directory(doc, self.dir_edit.text(), roles, layerset=ls,
+                                                center_on_origin=self.center.isChecked())
             doc.recompute()
         finally:
             doc.commitTransaction()

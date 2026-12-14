@@ -34,6 +34,14 @@
 - [x] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
   - Smoke test covers every alignment mode, the jig, validity/solid count, 116 apertures (no merged overlaps) and all export formats; README features/install/defaults/limitations; package.xml URLs -> freecad-pcb-addon
 
+## Center on origin (`feat/center-origin`, 2026-12-14)
+- [x] core: `geometry.centering_offset` (outline bbox centre, else union of all layer extents), `GerberLayer.translated`, `DrillFile.translated`/`bbox` + pytest
+- [x] fcad/source.py: `CenterOnOrigin` (new objects on, restored old documents off) and read-only `OriginOffset`; the shift is applied in one place, where layers and drills leave `source.py` (`board_data`, `pad_shapes`, previews), so stencil, jig, pins and exports follow without changes
+- [x] gui/task_import.py: "Center board on origin" checkbox (default on)
+- [x] fc_smoke: centred on import, flip off (legacy stages run in Gerber coordinates), flip on with every object (bbox shifts by the offset, counts/volumes/report unchanged), centred DXF/STEP, legacy restore default; fc_gui_check: checkbox
+- [x] README, PR text `tasks/prs/feat/center-origin.md`
+  - Found, not fixed (scaling code is out of scope here): pads exactly as wide as the min opening flip between the two UniformOffset "clamped" warnings with position (width 0.8 +- 1e-14 vs `max_inset` > 0); same result, different wording
+
 ## Workflow (2026-12-14)
 - One feature branch per milestone, stacked on the previous milestone branch: `feat/m1-scaffold` (from `main`), `feat/m2-gerber-parser`, ... No commits to `main`, no push.
 - PR description per branch in `tasks/prs/<branch>.md`.

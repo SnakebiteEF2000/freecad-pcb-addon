@@ -13,7 +13,9 @@ All results are in millimetres.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+
+from . import geometry as g
 
 INCH = 25.4
 
@@ -62,6 +64,29 @@ class DrillFile:
             key = round(h.diameter, 4)
             out[key] = out.get(key, 0) + 1
         return out
+
+    def bbox(self):
+        """(xmin, ymin, xmax, ymax) of all holes and slots incl. their
+        diameter, or None for an empty file."""
+        circles = [(h.x, h.y, h.diameter) for h in self.holes]
+        circles += [(p[0], p[1], s.diameter) for s in self.slots for p in (s.start, s.end)]
+        box = None
+        for x, y, d in circles:
+            r = d / 2.0
+            box = g.bbox_union(box, (x - r, y - r, x + r, y + r))
+        return box
+
+    def translated(self, dx, dy):
+        """Copy with every hole and slot moved by (dx, dy); order kept."""
+        return replace(
+            self,
+            holes=[replace(h, x=h.x + dx, y=h.y + dy) for h in self.holes],
+            slots=[
+                replace(s, start=(s.start[0] + dx, s.start[1] + dy), end=(s.end[0] + dx, s.end[1] + dy))
+                for s in self.slots
+            ],
+            warnings=list(self.warnings),
+        )
 
 
 _COORD_RE = re.compile(r"([XY])([+-]?[\d.]+)")

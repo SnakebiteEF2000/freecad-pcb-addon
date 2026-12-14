@@ -56,6 +56,7 @@ def import_panel_checks():
     panel = ImportTaskPanel(FIXTURE)
     check("import panel detects paste", panel.role_edits["paste_top"].text().endswith("F_Paste.gtp"))
     check("import panel thickness", abs(panel.thickness.value() - 1.6) < 1e-9)
+    check("import panel: center on origin checked by default", panel.center.isChecked())
     Gui.Control.showDialog(panel)
     ok = panel.accept()
     doc = App.ActiveDocument
@@ -66,7 +67,26 @@ def import_panel_checks():
     children = src.ViewObject.Proxy.claimChildren()
     check("previews claimed as children", len(children) == 3, [c.Name for c in children])
     check("source valid after import", src.isValid() and src.PadCountTop == 116)
+    bb = src.Shape.BoundBox
+    check("imported board centred on the origin", src.CenterOnOrigin and abs(bb.Center.x) < 1e-4 and abs(bb.Center.y) < 1e-4,
+          (src.CenterOnOrigin, bb.Center, src.OriginOffset))
     return src
+
+
+def import_uncentred_checks():
+    """Unticking 'Center board on origin' keeps the Gerber coordinates."""
+    from freecad.stencil_workbench.gui.task_import import ImportTaskPanel
+
+    doc = App.newDocument("GuiCheckGerber")
+    panel = ImportTaskPanel(FIXTURE)
+    panel.center.setChecked(False)
+    Gui.Control.showDialog(panel)
+    ok = panel.accept()
+    src = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilPcbSource"]
+    bb = src[0].Shape.BoundBox if src else None
+    check("import unticked: Gerber coordinates",
+          ok and len(src) == 1 and not src[0].CenterOnOrigin and src[0].OriginOffset.Length == 0
+          and abs(bb.XMin - 100.0) < 1e-4 and abs(bb.Center.y + 124.125) < 1e-4, bb)
 
 
 def create_stencil_checks():
@@ -184,7 +204,7 @@ def export_command_checks():
 
 
 HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, stencil_panel_checks, create_jig_checks,
-         export_command_checks]
+         export_command_checks, import_uncentred_checks]
 
 
 def main():
