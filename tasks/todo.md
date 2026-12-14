@@ -13,16 +13,26 @@
 ## Milestones
 - [x] M1 Scaffold: package.xml, workbench, icons, project setup (.gitignore, LICENSE placeholder, CONTRIBUTING, CI)
   - Deviation: new-style namespace package `freecad/stencil_workbench/` with `init_gui.py` (FreeCAD loads it as an Ext mod via pkgutil; verified loader source in FreeCAD 26.3) instead of `InitGui.py` + `freecad/stencil/`. Icons live in `freecad/stencil_workbench/resources/icons/` so they ship with the package.
-- [ ] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
-- [ ] M3 Excellon parser: tools, holes, slots, units/zeros
-- [ ] M4 Gerber → Part geometry (faces/wires), KiCad job-file / filename auto-detection of layers
-- [ ] M5 Import command + layer preview (colored, non-solid copper/silk)
-- [ ] M6 Stencil FeaturePython: thickness, border/outer size, corner radius, global aperture offset, per-pad overrides, windowpane splitting, mounting holes, text label
-- [ ] M7 Print auto-scaling: layer height × layer count, reference thickness, volume-matched shrink (area or uniform), min opening = k × nozzle, IPC-7525 area-ratio report
-- [ ] M8 Alignment: pocket, rim, pins (pick drill holes), separate jig object
-- [ ] M9 Task panel UI for all parameters + per-pad warning list
-- [ ] M10 Export: STEP, STL, 3MF, DXF, SVG
-- [ ] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
+- [x] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
+  - `core/gerber.py` + `core/geometry.py`; pads get ids `<ref>#<k>` from %TO.C% (else `P<n>`); arcs become inscribed polygons (<= 1 um chord error)
+- [x] M3 Excellon parser: tools, holes, slots, units/zeros
+  - `core/excellon.py`; G85 and routed (M15/G01/M16) slots; PTH/NPTH from TF/TA comments or caller default; routed arcs approximated as straight slots (warning)
+- [x] M4 Gerber → Part geometry (faces/wires), KiCad job-file / filename auto-detection of layers
+  - `core/layers.py` (gbrjob > X2 attribute > filename), `fcad/shapes.py`; `tests/fc_smoke.py` started (run with `freecadcmd -M <repo>`)
+- [x] M5 Import command + layer preview (colored, non-solid copper/silk)
+  - `fcad/source.py` (PcbSource stores file paths, parse cache by path+mtime; LayerPreview), `gui/task_import.py`, `gui/viewproviders.py`; `tests/fc_gui_check.py` (offscreen GUI)
+- [x] M6 Stencil FeaturePython: thickness, border/outer size, corner radius, global aperture offset, per-pad overrides, windowpane splitting, mounting holes, text label
+  - `core/apertures.py` (overrides, windowpane grid, plate/holes/label layout), `fcad/stencil.py`; apertures and holes cut in 2D, one extrusion, label cut in 3D; README quick start
+- [x] M7 Print auto-scaling: layer height × layer count, reference thickness, volume-matched shrink (area or uniform), min opening = k × nozzle, IPC-7525 area-ratio report
+  - `core/scaling.py`; never shrinks an aperture below min(its width, MinOpening) (clamped + flagged); report as tab-separated `Report` lines incl. paste volume %
+- [x] M8 Alignment: pocket, rim, pins (pick drill holes), separate jig object
+  - `core/alignment.py`, stencil `AlignmentMode` None/Pocket/Rim + `AlignmentPins` (combinable, printed only), `fcad/jig.py` (`StencilJig` linked to the stencil, shares `plate_layout`)
+- [x] M9 Task panel UI for all parameters + per-pad warning list
+  - `gui/task_stencil.py` (tabs per property group, drill-hole picker, report table with editable overrides, Apply/OK/Cancel in one undo transaction), `Stencil_Edit`, double-click editing
+- [x] M10 Export: STEP, STL, 3MF, DXF, SVG
+  - `core/writers.py` (own SVG and DXF R12 writers, tested), `fcad/export.py` (STEP, STL/3MF via MeshPart, DXF/SVG layout layers), `Stencil_Export*` commands
+- [x] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
+  - Smoke test covers every alignment mode, the jig, validity/solid count, 116 apertures (no merged overlaps) and all export formats; README features/install/defaults/limitations; package.xml URLs -> freecad-pcb-addon
 
 ## Workflow (2026-12-14)
 - One feature branch per milestone, stacked on the previous milestone branch: `feat/m1-scaffold` (from `main`), `feat/m2-gerber-parser`, ... No commits to `main`, no push.

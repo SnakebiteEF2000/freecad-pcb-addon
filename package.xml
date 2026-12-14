@@ -6,8 +6,8 @@
   <date>2026-12-14</date>
   <maintainer email="SnakebiteEF2000@users.noreply.github.com">SnakebiteEF2000</maintainer>
   <license file="LICENSE">LGPL-2.1-or-later</license>
-  <url type="repository" branch="main">https://github.com/SnakebiteEF2000/freecad-solder-stencil-plugin</url>
-  <url type="readme">https://github.com/SnakebiteEF2000/freecad-solder-stencil-plugin/blob/main/README.md</url>
+  <url type="repository" branch="main">https://github.com/SnakebiteEF2000/freecad-pcb-addon</url>
+  <url type="readme">https://github.com/SnakebiteEF2000/freecad-pcb-addon/blob/main/README.md</url>
   <icon>freecad/stencil_workbench/resources/icons/StencilWorkbench.svg</icon>
   <freecadmin>1.0.0</freecadmin>
   <pythonmin>3.10</pythonmin>

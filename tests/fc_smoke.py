@@ -1,0 +1,379 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Headless end-to-end check, run by FreeCAD (not pytest):
+
+    STENCIL_SMOKE_OUT=/tmp/stencil-smoke \
+        freecadcmd -M <repo> <repo>/tests/fc_smoke.py
+
+Prints one line per check and 'SMOKE OK' / 'SMOKE FAIL'; the process exit
+code is 0 on success and 1 on failure. Exports go to $STENCIL_SMOKE_OUT
+(default: a new temporary directory).
+"""
+
+import os
+import sys
+import tempfile
+import time
+import traceback
+
+
+def _repo_root():
+    here = globals().get("__file__")
+    if here:
+        return os.path.dirname(os.path.dirname(os.path.abspath(here)))
+    return os.environ.get("STENCIL_REPO", os.getcwd())
+
+
+REPO = _repo_root()
+FIXTURE = os.path.join(REPO, "tests", "fixtures", "flarm-bridge")
+OUT = os.environ.get("STENCIL_SMOKE_OUT") or tempfile.mkdtemp(prefix="stencil-smoke-")
+
+try:
+    import freecad.stencil_workbench  # noqa: F401  (found via -M <repo>)
+except ImportError:
+    import freecad
+
+    freecad.__path__.append(os.path.join(REPO, "freecad"))
+
+import FreeCAD as App  # noqa: E402
+
+from freecad.stencil_workbench.core import excellon, gerber, layers  # noqa: E402
+from freecad.stencil_workbench.core import writers  # noqa: E402
+from freecad.stencil_workbench.fcad import export, jig, shapes, source, stencil  # noqa: E402
+
+RESULTS = []
+
+
+def check(name, cond, detail=""):
+    RESULTS.append((name, bool(cond)))
+    print("[%s] %s%s" % ("PASS" if cond else "FAIL", name, (" -- " + str(detail)) if detail else ""))
+    return cond
+
+
+def stage(title):
+    print("\n== %s" % title)
+    return time.time()
+
+
+def geometry_stage():
+    t = stage("layers and geometry")
+    ls = layers.detect_layers(FIXTURE)
+    check("layers detected", {"paste_top", "outline", "drill_pth", "drill_npth"} <= set(ls.files), sorted(ls.files))
+    paste = gerber.parse_gerber_file(ls.files["paste_top"])
+    pads = paste.pads()
+    faces = [shapes.pad_shape(p) for p in pads]
+    single = [f for f in faces if f is not None and len(f.Faces) == 1]
+    check("116 pads -> 116 single faces", len(pads) == 116 and len(single) == 116, (len(pads), len(single)))
+    d10 = faces[0].Area
+    check("RoundRect D10 area", abs(d10 - 1.12655) < 0.005, "%.5f" % d10)
+    outline = gerber.extract_outline(gerber.parse_gerber_file(ls.files["outline"]))
+    board = shapes.outline_face(outline)
+    check("board face valid", board is not None and board.isValid(), board and "%.4f mm2" % board.Area)
+    check("board area", abs(board.Area - (46.6 * 48.55 - (4 - 3.14159265) * 1.0)) < 1e-3)
+    drills = [excellon.parse_excellon_file(p, plated) for p, plated in ls.drill_files()]
+    holes = shapes.drill_faces(drills)
+    check("214 drill faces", len(holes) == 214, len(holes))
+    for role in ("copper_top", "silk_top"):
+        t1 = time.time()
+        comp, skipped = shapes.layer_preview(gerber.parse_gerber_file(ls.files[role]))
+        # KiCad subtracts the mask from silk with clear (LPC) flashes; previews skip them
+        check("%s preview" % role, len(comp.Faces) > 0,
+              "%d faces, %d clear features skipped, %.2fs" % (len(comp.Faces), skipped, time.time() - t1))
+    print("   %.2fs" % (time.time() - t))
+
+
+def document_stage():
+    t = stage("document: PcbSource and previews")
+    doc = App.newDocument("StencilSmoke")
+    roles = ("copper_top", "silk_top", "paste_top", "paste_bottom")
+    src, previews, ls = source.import_directory(doc, FIXTURE, roles)
+    doc.recompute()
+    check("PcbSource recomputed", src.isValid() and src.Shape.isValid(), src.getStatusString())
+    check("board solid", len(src.Shape.Solids) == 1, "%d solids, %.1f mm3" % (len(src.Shape.Solids), src.Shape.Volume))
+    check("pad/hole counts", (src.PadCountTop, src.PadCountBottom, src.HoleCount) == (116, 0, 214),
+          (src.PadCountTop, src.PadCountBottom, src.HoleCount))
+    check("thickness from job file", abs(src.BoardThickness.Value - 1.6) < 1e-9)
+    check("no source warnings", list(src.Warnings) == [], list(src.Warnings))
+    # paste_bottom is empty -> empty shape but valid object
+    for p in previews:
+        ok = p.isValid() and (len(p.Shape.Faces) > 0 or p.Role == "paste_bottom")
+        check("preview %s" % p.Role, ok, "%d faces, z=%.2f" % (len(p.Shape.Faces), p.Shape.BoundBox.ZMin if p.Shape.Faces else 0))
+    print("   %.2fs" % (time.time() - t))
+    return doc
+
+
+def solid_ok(obj):
+    shp = obj.Shape
+    return obj.isValid() and not shp.isNull() and shp.isValid() and len(shp.Solids) == 1
+
+
+def describe(obj):
+    shp = obj.Shape
+    return "valid=%s solids=%d pads=%d apertures=%d openings=%d vol=%.1f warnings=%s" % (
+        shp.isValid(), len(shp.Solids), obj.PadCount, obj.ApertureCount, obj.OpeningCount, shp.Volume,
+        list(obj.Warnings))
+
+
+def report_rows(obj):
+    lines = list(obj.Report)
+    header = lines[0].split("\t")
+    return {r["pad"]: r for r in (dict(zip(header, line.split("\t"))) for line in lines[1:])}
+
+
+def scaling_stage(doc):
+    t = stage("print scaling and report")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top", "StencilScaling")
+    doc.recompute()
+    check("printed defaults: 0.1 x 2 = 0.2 mm, min opening 0.8",
+          abs(st.Thickness.Value - 0.2) < 1e-9 and abs(st.MinOpening.Value - 0.8) < 1e-9 and st.ScalingMode == "Area",
+          (st.Thickness.Value, st.MinOpening.Value))
+    rows = report_rows(st)
+    check("report has a row per pad", len(rows) == 116 and solid_ok(st), len(rows))
+    d1 = rows["D1#1"]  # 2.5 x 2.3 mm pad: wide enough to scale fully
+    ratio = float(d1["final_mm2"]) / float(d1["area_mm2"])
+    check("Area mode: wide pad area x0.6 (0.12/0.2)", abs(ratio - 0.6) < 0.005 and d1["scale"] == "x0.775", d1)
+    check("Area mode: equal paste volume", abs(float(d1["volume_pct"]) - 100) <= 1, d1["volume_pct"])
+    narrow = rows["U1#1"]  # 0.5 mm wide QFN pad: below the 0.8 mm minimum, not shrunk
+    check("narrow pad not shrunk, flagged", narrow["scale"] == "x1.000" and "min 0.80" in narrow["warnings"]
+          and "clamped" in narrow["warnings"] and float(narrow["volume_pct"]) > 150, narrow)
+    clamped = [r for r in rows.values() if "clamped" in r["warnings"]]
+    print("   report: %d pads with warnings, %d clamped; summary: %s"
+          % (sum(1 for r in rows.values() if r["warnings"]), len(clamped), list(st.Warnings)))
+
+    st.ScalingMode = "UniformOffset"
+    doc.recompute()
+    rows = report_rows(st)
+    d1 = rows["D1#1"]
+    ratio = float(d1["final_mm2"]) / float(d1["area_mm2"])
+    check("UniformOffset: wide pad area x0.6", solid_ok(st) and abs(ratio - 0.6) < 0.005 and d1["scale"].startswith("inset"),
+          d1)
+    st.StencilType = "Metal"
+    doc.recompute()
+    rows = report_rows(st)
+    d1 = rows["D1#1"]
+    check("Metal: thickness = reference 0.12, no scaling",
+          solid_ok(st) and abs(st.Thickness.Value - 0.12) < 1e-9 and d1["scale"] == ""
+          and abs(float(d1["final_mm2"]) - float(d1["area_mm2"])) < 1e-3, (st.Thickness.Value, d1))
+    st.StencilType = "Printed"
+    st.LayerHeight = 0.08
+    st.LayerCount = 3
+    doc.recompute()
+    check("Printed again: 0.08 x 3", abs(st.Thickness.Value - 0.24) < 1e-9 and solid_ok(st), st.Thickness.Value)
+    print("   %.2fs" % (time.time() - t))
+    return st
+
+
+def stencil_stage(doc):
+    t = stage("stencil: plate, apertures, holes, label, overrides, windowpanes")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top")
+    doc.recompute()
+    check("top stencil single valid solid", solid_ok(st), describe(st))
+    check("116 apertures", st.PadCount == 116 and st.ApertureCount == 116, describe(st))
+    # Overlapping apertures would merge into fewer openings; report the number.
+    check("openings == apertures (no merged overlaps)", st.OpeningCount == 116, st.OpeningCount)
+    top = [f for f in st.Shape.Faces if abs(f.BoundBox.ZMin - st.Thickness.Value) < 1e-6
+           and abs(f.BoundBox.ZMax - st.Thickness.Value) < 1e-6]
+    inner = sum(len(f.Wires) - 1 for f in top)
+    engraved = [f for f in st.Shape.Faces if abs(f.BoundBox.ZMax - (st.Thickness.Value - st.LabelDepth.Value)) < 1e-6
+                and abs(f.BoundBox.ZMin - f.BoundBox.ZMax) < 1e-9]
+    check("label engraved", len(engraved) > 0, "%d engraved floor faces" % len(engraved))
+    # each engraved letter floor is one more hole in the top face
+    check("top face: 116 apertures + 4 mounting holes", inner - len(engraved) == 120,
+          "%d holes in the top face, %d of them label" % (inner, len(engraved)))
+
+    st.PadOverrides = ["U3#2=off", "R4=off", "C8#1=-0.05"]
+    st.GlobalApertureOffset = -0.02
+    doc.recompute()
+    check("overrides: 3 pads disabled", solid_ok(st) and st.ApertureCount == 113, describe(st))
+    st.PadOverrides = []
+    st.GlobalApertureOffset = 0.0
+    st.WindowpaneEnabled = True
+    doc.recompute()
+    # D1 pads (2.5 x 2.3 mm) and U3#2 (FreePoly, 6.7 mm^2) are >= 4 mm^2
+    check("windowpanes split large pads", solid_ok(st) and st.ApertureCount > 116, describe(st))
+    st.WindowpaneEnabled = False
+    st.SizeMode = "Fixed"
+    st.OuterSizeX = 120
+    st.OuterSizeY = 100
+    doc.recompute()
+    bb = st.Shape.BoundBox
+    check("fixed outer size", solid_ok(st) and abs(bb.XLength - 120) < 1e-6 and abs(bb.YLength - 100) < 1e-6,
+          "%.2f x %.2f" % (bb.XLength, bb.YLength))
+    st.SizeMode = "Border"
+    doc.recompute()
+
+    bot = stencil.make_stencil(doc, src, "Bottom", "StencilBottom")
+    doc.recompute()
+    check("bottom stencil (empty paste) builds", solid_ok(bot) and bot.ApertureCount == 0, describe(bot))
+    check("bottom stencil warns about missing pads", any("no paste pads" in w for w in bot.Warnings))
+    print("   %.2fs" % (time.time() - t))
+    return st
+
+
+def inside(shape, x, y, z):
+    return shape.isInside(App.Vector(x, y, z), 1e-6, True)
+
+
+def alignment_stage(doc):
+    t = stage("alignment: pocket, rim, pins, jig")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top", "StencilAlign")
+    st.AlignmentMode = "Pocket"
+    doc.recompute()
+    shp = st.Shape
+    cx, cy = 123.3, -124.125  # board centre
+    check("pocket: single valid solid", solid_ok(st), describe(st))
+    check("pocket: frame reaches z = -1.6", abs(shp.BoundBox.ZMin + 1.6) < 1e-6, shp.BoundBox.ZMin)
+    check("pocket: recess empty, frame solid",
+          not inside(shp, cx, cy, -0.8) and inside(shp, 100.0 - 0.1 - 2.0, cy, -0.8) and not inside(shp, 100.0 - 0.05, cy, -0.8))
+    check("pocket: 116 apertures", st.ApertureCount == 116 and st.OpeningCount == 116, describe(st))
+
+    st.AlignmentMode = "Rim"
+    doc.recompute()
+    shp = st.Shape
+    rim_x = 100.0 - st.RimClearance.Value - st.RimWidth.Value / 2.0
+    check("rim: single valid solid", solid_ok(st), describe(st))
+    check("rim: wall at the board edge, open inside and outside",
+          inside(shp, rim_x, cy, -0.6) and not inside(shp, 100.0 + 1.0, cy, -0.6) and not inside(shp, rim_x - 3.0, cy, -0.6)
+          and abs(shp.BoundBox.ZMin + st.RimHeight.Value) < 1e-6)
+
+    st.AlignmentMode = "None"
+    st.AlignmentPins = True
+    doc.recompute()
+    holes = source.board_data(src).holes
+    used = list(st.PinHolesUsed)
+    check("pins: auto-selected two NPTH holes", solid_ok(st) and len(used) == 2 and all(holes[i].plated is False for i in used),
+          [(i, holes[i].diameter, holes[i].x, holes[i].y) for i in used])
+    h = holes[used[0]]
+    check("pins: peg below the plate in the hole", inside(st.Shape, h.x, h.y, -0.8) and not inside(st.Shape, h.x + h.diameter / 2 - 0.05, h.y, -0.8))
+
+    st.AlignmentMode = "Pocket"
+    st.PinHoles = [210, 211]  # H1, H2 (3.2 mm NPTH)
+    doc.recompute()
+    check("pocket + selected pins combined", solid_ok(st) and list(st.PinHolesUsed) == [210, 211], describe(st))
+
+    st.AlignmentMode = "None"
+    jg = jig.make_jig(doc, st)
+    doc.recompute()
+    shp = jg.Shape
+    check("jig: single valid solid", jg.isValid() and shp.isValid() and len(shp.Solids) == 1, list(jg.Warnings))
+    check("jig: pocket flush with the board (1.6 deep), floor below",
+          not inside(shp, cx, cy, -0.8) and inside(shp, cx, cy, -2.6) and abs(shp.BoundBox.ZMin + 3.6) < 1e-6)
+    x, y, _ = (st.Shape.BoundBox.XMin + st.MountingHoleInset.Value, st.Shape.BoundBox.YMin + st.MountingHoleInset.Value, 0)
+    check("jig: pins in the stencil mounting holes", inside(shp, x, y, 1.5) and abs(shp.BoundBox.ZMax - 3.0) < 1e-6)
+    hx, hy = holes[210].x, holes[210].y
+    check("jig: relief hole under the stencil peg", not inside(shp, hx, hy, -2.6))
+    check("jig: no warnings", list(jg.Warnings) == [], list(jg.Warnings))
+
+    bot = stencil.make_stencil(doc, src, "Bottom", "StencilAlignBottom")
+    bot.AlignmentMode = "Rim"
+    bot.AlignmentPins = True
+    bot.PinHoles = [209]  # 3.0 mm NPTH at x 117.8: mirrored to 2 * 123.3 - 117.8 = 128.8
+    doc.recompute()
+    check("bottom: rim + mirrored peg", solid_ok(bot) and inside(bot.Shape, 128.8, -143.4, -0.8)
+          and not inside(bot.Shape, 117.8, -143.4, -0.8), describe(bot))
+    print("   %.2fs" % (time.time() - t))
+
+
+def export_stage(doc):
+    import xml.etree.ElementTree as ET
+
+    import Mesh
+    import Part
+
+    def export_solids(obj, tag):
+        for fmt in ("STEP", "STL", "3MF"):
+            path = os.path.join(OUT, "%s%s" % (tag, export.EXTENSIONS[fmt]))
+            export.export(obj, fmt, path)
+            if fmt == "STEP":
+                back = Part.read(path)
+                ok = back.isValid() and len(back.Solids) == 1 and abs(back.Volume - obj.Shape.Volume) < 1e-3 * obj.Shape.Volume
+                detail = "%d bytes, volume %.2f vs %.2f" % (os.path.getsize(path), back.Volume, obj.Shape.Volume)
+            else:
+                m = Mesh.Mesh(path)
+                ok = m.CountFacets > 0 and m.isSolid() and not m.hasNonManifolds()
+                detail = "%d bytes, %d facets, closed=%s" % (os.path.getsize(path), m.CountFacets, m.isSolid())
+            check("%s %s" % (tag, fmt), ok, detail)
+
+    t = stage("exports to %s" % OUT)
+    export_solids(doc.getObject("Stencil"), "Stencil")
+    export_solids(doc.getObject("StencilJig"), "StencilJig")
+    align = doc.getObject("StencilAlign")  # alignment pins on; every mode in turn, then back to None for the jig
+    for mode in ("None", "Pocket", "Rim"):
+        align.AlignmentMode = mode
+        doc.recompute()
+        export_solids(align, "StencilAlign_%s_pins" % mode)
+    align.AlignmentMode = "None"
+    doc.recompute()
+    st = doc.getObject("Stencil")
+    dxf = export.export(st, "DXF", os.path.join(OUT, "Stencil.dxf"))
+    with open(dxf) as fh:
+        layers = writers.read_dxf_polylines(fh.read())
+    counts = {k: len(v) for k, v in layers.items()}
+    check("DXF layers: 1 outline, %d openings, 4 holes" % st.OpeningCount,
+          counts.get("OUTLINE") == 1 and counts.get("APERTURES") == st.OpeningCount and counts.get("HOLES") == 4
+          and counts.get("BOARD") == 1 and counts.get("LABEL", 0) > 0, counts)
+    svg = export.export(st, "SVG", os.path.join(OUT, "Stencil.svg"))
+    root = ET.parse(svg).getroot()
+    ns = "{http://www.w3.org/2000/svg}"
+    groups = {grp.get("id"): len(list(grp.iter(ns + "path"))) for grp in root.iter(ns + "g")}
+    check("SVG layers match DXF", groups == counts, groups)
+    try:
+        import importDXF
+
+        rdoc = App.newDocument("DxfRead")
+        importDXF.insert(dxf, rdoc.Name)
+        n = len(rdoc.Objects)
+        App.closeDocument(rdoc.Name)
+        check("FreeCAD importDXF reads the DXF", n >= sum(counts.values()) or n > 0, "%d objects" % n)
+    except Exception as exc:  # importer availability differs between builds
+        print("   (importDXF cross-check skipped: %s)" % exc)
+    print("   %.2fs" % (time.time() - t))
+
+
+def persistence_stage(doc):
+    t = stage("save, reopen, recompute")
+    metal = stencil.make_stencil(doc, stencil.find_sources(doc)[0], "Top", "StencilMetal")
+    metal.StencilType = "Metal"
+    metal.Thickness = 0.15
+    doc.recompute()
+    path = os.path.join(OUT, "smoke.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    objs = [o for o in doc.Objects if getattr(o, "Type", "").startswith("Stencil")]
+    check("proxies restored", all(o.Proxy is not None for o in objs), [(o.Name, type(o.Proxy).__name__) for o in objs])
+    for o in objs:
+        o.touch()
+    doc.recompute()
+    bad = [o.Name for o in objs if not o.isValid() or (hasattr(o, "Shape") and o.Shape.Solids and not o.Shape.isValid())]
+    check("all objects valid after reopen + recompute", not bad, bad)
+    m = doc.getObject("StencilMetal")
+    check("metal thickness kept across save/load", abs(m.Thickness.Value - 0.15) < 1e-9, m.Thickness.Value)
+    print("   %.2fs" % (time.time() - t))
+    return doc
+
+
+def main():
+    print("repo %s\nout  %s\nFreeCAD %s" % (REPO, OUT, ".".join(App.Version()[:3])))
+    os.makedirs(OUT, exist_ok=True)
+    try:
+        geometry_stage()
+        doc = document_stage()
+        stencil_stage(doc)
+        scaling_stage(doc)
+        alignment_stage(doc)
+        export_stage(doc)
+        doc = persistence_stage(doc)
+    except Exception:
+        traceback.print_exc()
+        RESULTS.append(("exception", False))
+    failed = [n for n, ok in RESULTS if not ok]
+    print("\n%d checks, %d failed%s" % (len(RESULTS), len(failed), (": " + ", ".join(failed)) if failed else ""))
+    print("SMOKE %s" % ("FAIL" if failed else "OK"))
+    sys.stdout.flush()
+    os._exit(1 if failed else 0)
+
+
+main()
