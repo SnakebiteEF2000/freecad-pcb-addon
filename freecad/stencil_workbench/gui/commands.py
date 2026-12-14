@@ -98,6 +98,52 @@ def _create_jig():
     Gui.Selection.addSelection(obj)
 
 
+def _export_target(fmt):
+    for o in Gui.Selection.getSelection():
+        t = getattr(o, "Type", "")
+        if t == "StencilStencil" or (t == "StencilJig" and fmt in ("STEP", "STL", "3MF")):
+            return o
+    return None
+
+
+def _export(fmt):
+    import os
+
+    import FreeCAD as App
+    from PySide import QtGui
+
+    from ..fcad import export
+
+    obj = _export_target(fmt)
+    if obj is None:
+        return
+    ext = export.EXTENSIONS[fmt]
+    start_dir = os.path.dirname(obj.Document.FileName) if obj.Document.FileName else os.path.expanduser("~")
+    default = os.path.join(start_dir, obj.Label.replace(" ", "_") + ext)
+    path, _ = QtGui.QFileDialog.getSaveFileName(
+        Gui.getMainWindow(), "Export %s" % fmt, default, "%s (*%s)" % (fmt, ext)
+    )
+    if not path:
+        return
+    if not path.lower().endswith(ext):
+        path += ext
+    try:
+        export.export(obj, fmt, path)
+    except Exception as exc:
+        App.Console.PrintError("Stencil export failed: %s\n" % exc)
+        return
+    App.Console.PrintMessage("Exported %s to %s\n" % (obj.Label, path))
+
+
+_EXPORT_TIPS = {
+    "STEP": "Export the selected stencil or jig as STEP (B-rep)",
+    "STL": "Export the selected stencil or jig as STL mesh for slicing",
+    "3MF": "Export the selected stencil or jig as 3MF mesh for slicing",
+    "DXF": "Export the stencil's 2D cut layout (outline, openings, holes; board and label for reference) as DXF R12",
+    "SVG": "Export the stencil's 2D cut layout as SVG (mm)",
+}
+
+
 _COMMANDS = {
     "Stencil_Import": _Command(
         "StencilImport.svg",
@@ -131,8 +177,18 @@ _COMMANDS = {
 }
 
 # Command names shown in the toolbar and menu, in order.
-TOOLBAR = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig"]
-MENU = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig"]
+for _fmt in ("STEP", "STL", "3MF", "DXF", "SVG"):
+    _COMMANDS["Stencil_Export" + _fmt] = _Command(
+        "StencilExport%s.svg" % _fmt,
+        "Export %s..." % _fmt,
+        _EXPORT_TIPS[_fmt],
+        lambda f=_fmt: _export(f),
+        lambda f=_fmt: _export_target(f) is not None,
+    )
+
+_EXPORTS = ["Stencil_Export" + f for f in ("STEP", "STL", "3MF", "DXF", "SVG")]
+TOOLBAR = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig", "Separator"] + _EXPORTS
+MENU = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig", "Separator"] + _EXPORTS
 
 
 def register():

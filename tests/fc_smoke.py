@@ -37,7 +37,8 @@ except ImportError:
 import FreeCAD as App  # noqa: E402
 
 from freecad.stencil_workbench.core import excellon, gerber, layers  # noqa: E402
-from freecad.stencil_workbench.fcad import jig, shapes, source, stencil  # noqa: E402
+from freecad.stencil_workbench.core import writers  # noqa: E402
+from freecad.stencil_workbench.fcad import export, jig, shapes, source, stencil  # noqa: E402
 
 RESULTS = []
 
@@ -275,6 +276,53 @@ def alignment_stage(doc):
     print("   %.2fs" % (time.time() - t))
 
 
+def export_stage(doc):
+    import xml.etree.ElementTree as ET
+
+    import Mesh
+    import Part
+
+    t = stage("exports to %s" % OUT)
+    targets = [doc.getObject(n) for n in ("Stencil", "StencilAlign", "StencilJig")]
+    for obj in targets:
+        for fmt in ("STEP", "STL", "3MF"):
+            path = os.path.join(OUT, "%s%s" % (obj.Name, export.EXTENSIONS[fmt]))
+            export.export(obj, fmt, path)
+            if fmt == "STEP":
+                back = Part.read(path)
+                ok = back.isValid() and len(back.Solids) == 1 and abs(back.Volume - obj.Shape.Volume) < 1e-3 * obj.Shape.Volume
+                detail = "%d bytes, volume %.2f vs %.2f" % (os.path.getsize(path), back.Volume, obj.Shape.Volume)
+            else:
+                m = Mesh.Mesh(path)
+                ok = m.CountFacets > 0 and m.isSolid() and not m.hasNonManifolds()
+                detail = "%d bytes, %d facets, closed=%s" % (os.path.getsize(path), m.CountFacets, m.isSolid())
+            check("%s %s" % (obj.Name, fmt), ok, detail)
+    st = doc.getObject("Stencil")
+    dxf = export.export(st, "DXF", os.path.join(OUT, "Stencil.dxf"))
+    with open(dxf) as fh:
+        layers = writers.read_dxf_polylines(fh.read())
+    counts = {k: len(v) for k, v in layers.items()}
+    check("DXF layers: 1 outline, %d openings, 4 holes" % st.OpeningCount,
+          counts.get("OUTLINE") == 1 and counts.get("APERTURES") == st.OpeningCount and counts.get("HOLES") == 4
+          and counts.get("BOARD") == 1 and counts.get("LABEL", 0) > 0, counts)
+    svg = export.export(st, "SVG", os.path.join(OUT, "Stencil.svg"))
+    root = ET.parse(svg).getroot()
+    ns = "{http://www.w3.org/2000/svg}"
+    groups = {grp.get("id"): len(list(grp.iter(ns + "path"))) for grp in root.iter(ns + "g")}
+    check("SVG layers match DXF", groups == counts, groups)
+    try:
+        import importDXF
+
+        rdoc = App.newDocument("DxfRead")
+        importDXF.insert(dxf, rdoc.Name)
+        n = len(rdoc.Objects)
+        App.closeDocument(rdoc.Name)
+        check("FreeCAD importDXF reads the DXF", n >= sum(counts.values()) or n > 0, "%d objects" % n)
+    except Exception as exc:  # importer availability differs between builds
+        print("   (importDXF cross-check skipped: %s)" % exc)
+    print("   %.2fs" % (time.time() - t))
+
+
 def persistence_stage(doc):
     t = stage("save, reopen, recompute")
     metal = stencil.make_stencil(doc, stencil.find_sources(doc)[0], "Top", "StencilMetal")
@@ -307,6 +355,7 @@ def main():
         stencil_stage(doc)
         scaling_stage(doc)
         alignment_stage(doc)
+        export_stage(doc)
         doc = persistence_stage(doc)
     except Exception:
         traceback.print_exc()

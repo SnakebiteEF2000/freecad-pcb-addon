@@ -39,4 +39,7 @@ Restart FreeCAD; the workbench appears as **Solder Stencil**. To try it without 
    - *Mounting*, *Label*: corner holes, engraved text (`{project} {side} {thickness}` placeholders).
    - *Result*: pad, aperture and opening counts, warnings, and `Report` (one tab-separated line per pad: areas, paste volume vs. the reference stencil, IPC-7525 area ratio, narrowest width, scale, warnings).
 5. Optional: select the stencil and click **Create printing jig**. It builds a carrier plate whose pocket holds the PCB flush with the top, with pins that go through the stencil's mounting holes. Use it with `AlignmentMode` None.
-6. Export: select the stencil and use FreeCAD's *File → Export* for STEP, STL or 3MF.
+6. Export: select the stencil (or jig) and use the export buttons in the *Stencil* toolbar:
+   - **STEP**: B-rep, for CAD and CAM.
+   - **STL** and **3MF**: meshes with a 0.01 mm deflection, ready for a slicer.
+   - **DXF** (R12) and **SVG** (mm): the stencil's 2D cut layout for laser cutting or ordering metal stencils. It has the layers `OUTLINE`, `APERTURES`, `HOLES`, plus `BOARD` and `LABEL` for reference. Both are written by the workbench itself and need no FreeCAD importer or exporter. Bottom stencils are exported mirrored, as seen from the stencil top.

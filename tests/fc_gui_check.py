@@ -42,7 +42,10 @@ def workbench_checks():
     Gui.activateWorkbench("StencilWorkbench")
     check("workbench active", Gui.activeWorkbench().name() == "StencilWorkbench")
     cmds = sorted(c for c in Gui.listCommands() if c.startswith("Stencil_"))
-    check("commands registered", "Stencil_Import" in cmds, cmds)
+    from freecad.stencil_workbench.gui import commands
+
+    expected = sorted(commands._COMMANDS)
+    check("commands registered", all(c in cmds for c in expected), cmds)
     return cmds
 
 
@@ -146,7 +149,42 @@ def create_jig_checks():
     check("jig view provider", jigs[0].ViewObject.Proxy.__class__.__name__ == "ViewProviderJig")
 
 
-HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, stencil_panel_checks, create_jig_checks]
+def export_command_checks():
+    """Run the export commands with the save dialog stubbed to a scratch path."""
+    from PySide import QtGui
+
+    from freecad.stencil_workbench.gui import commands
+
+    doc = App.ActiveDocument
+    st = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilStencil"][0]
+    jg = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilJig"][0]
+    out_dir = os.path.join(os.path.dirname(os.path.abspath(OUT_FILE)), "gui-export")
+    os.makedirs(out_dir, exist_ok=True)
+    target = {}
+    original = QtGui.QFileDialog.getSaveFileName
+    QtGui.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (target["path"], ""))
+    try:
+        for obj in (st, jg):
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(obj)
+            for fmt in ("STEP", "STL", "3MF", "DXF", "SVG"):
+                name = "Stencil_Export" + fmt
+                active = commands._COMMANDS[name].IsActive()
+                if obj is jg and fmt in ("DXF", "SVG"):
+                    check("%s inactive for a jig" % name, not active)
+                    continue
+                path = os.path.join(out_dir, "%s.%s" % (obj.Name, fmt.lower()))  # extension appended if missing
+                target["path"] = path
+                if os.path.exists(path):
+                    os.remove(path)
+                Gui.runCommand(name)
+                check("%s %s" % (name, obj.Name), active and os.path.exists(path) and os.path.getsize(path) > 0, path)
+    finally:
+        QtGui.QFileDialog.getSaveFileName = original
+
+
+HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, stencil_panel_checks, create_jig_checks,
+         export_command_checks]
 
 
 def main():

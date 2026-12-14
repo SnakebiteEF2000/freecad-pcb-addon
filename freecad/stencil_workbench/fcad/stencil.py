@@ -32,6 +32,7 @@ class StencilBuild:
 
     shape: Part.Shape = None
     outer_face: Part.Face = None
+    plate2d: Part.Shape = None  # outer face minus openings and mounting holes
     board_face: Part.Face = None
     apertures: list = field(default_factory=list)  # final aperture faces
     holes: list = field(default_factory=list)  # [(x, y, diameter)] mounting holes
@@ -426,6 +427,7 @@ def build(obj, solids=True):
         if len(plate2d.Faces) != 1:
             out.warnings.append("apertures split the plate into %d pieces" % len(plate2d.Faces))
     out.opening_count = sum(len(f.Wires) - 1 for f in plate2d.Faces) - len(hole_faces)
+    out.plate2d = plate2d
     if not solids:
         return out
 

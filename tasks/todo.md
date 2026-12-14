@@ -29,7 +29,8 @@
   - `core/alignment.py`, stencil `AlignmentMode` None/Pocket/Rim + `AlignmentPins` (combinable, printed only), `fcad/jig.py` (`StencilJig` linked to the stencil, shares `plate_layout`)
 - [x] M9 Task panel UI for all parameters + per-pad warning list
   - `gui/task_stencil.py` (tabs per property group, drill-hole picker, report table with editable overrides, Apply/OK/Cancel in one undo transaction), `Stencil_Edit`, double-click editing
-- [ ] M10 Export: STEP, STL, 3MF, DXF, SVG
+- [x] M10 Export: STEP, STL, 3MF, DXF, SVG
+  - `core/writers.py` (own SVG and DXF R12 writers, tested), `fcad/export.py` (STEP, STL/3MF via MeshPart, DXF/SVG layout layers), `Stencil_Export*` commands
 - [ ] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
 
 ## Workflow (2026-12-14)
