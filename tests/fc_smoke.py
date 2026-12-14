@@ -112,6 +112,56 @@ def describe(obj):
         list(obj.Warnings))
 
 
+def report_rows(obj):
+    lines = list(obj.Report)
+    header = lines[0].split("\t")
+    return {r["pad"]: r for r in (dict(zip(header, line.split("\t"))) for line in lines[1:])}
+
+
+def scaling_stage(doc):
+    t = stage("print scaling and report")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top", "StencilScaling")
+    doc.recompute()
+    check("printed defaults: 0.1 x 2 = 0.2 mm, min opening 0.8",
+          abs(st.Thickness.Value - 0.2) < 1e-9 and abs(st.MinOpening.Value - 0.8) < 1e-9 and st.ScalingMode == "Area",
+          (st.Thickness.Value, st.MinOpening.Value))
+    rows = report_rows(st)
+    check("report has a row per pad", len(rows) == 116 and solid_ok(st), len(rows))
+    d1 = rows["D1#1"]  # 2.5 x 2.3 mm pad: wide enough to scale fully
+    ratio = float(d1["final_mm2"]) / float(d1["area_mm2"])
+    check("Area mode: wide pad area x0.6 (0.12/0.2)", abs(ratio - 0.6) < 0.005 and d1["scale"] == "x0.775", d1)
+    check("Area mode: equal paste volume", abs(float(d1["volume_pct"]) - 100) <= 1, d1["volume_pct"])
+    narrow = rows["U1#1"]  # 0.5 mm wide QFN pad: below the 0.8 mm minimum, not shrunk
+    check("narrow pad not shrunk, flagged", narrow["scale"] == "x1.000" and "min 0.80" in narrow["warnings"]
+          and "clamped" in narrow["warnings"] and float(narrow["volume_pct"]) > 150, narrow)
+    clamped = [r for r in rows.values() if "clamped" in r["warnings"]]
+    print("   report: %d pads with warnings, %d clamped; summary: %s"
+          % (sum(1 for r in rows.values() if r["warnings"]), len(clamped), list(st.Warnings)))
+
+    st.ScalingMode = "UniformOffset"
+    doc.recompute()
+    rows = report_rows(st)
+    d1 = rows["D1#1"]
+    ratio = float(d1["final_mm2"]) / float(d1["area_mm2"])
+    check("UniformOffset: wide pad area x0.6", solid_ok(st) and abs(ratio - 0.6) < 0.005 and d1["scale"].startswith("inset"),
+          d1)
+    st.StencilType = "Metal"
+    doc.recompute()
+    rows = report_rows(st)
+    d1 = rows["D1#1"]
+    check("Metal: thickness = reference 0.12, no scaling",
+          solid_ok(st) and abs(st.Thickness.Value - 0.12) < 1e-9 and d1["scale"] == ""
+          and abs(float(d1["final_mm2"]) - float(d1["area_mm2"])) < 1e-3, (st.Thickness.Value, d1))
+    st.StencilType = "Printed"
+    st.LayerHeight = 0.08
+    st.LayerCount = 3
+    doc.recompute()
+    check("Printed again: 0.08 x 3", abs(st.Thickness.Value - 0.24) < 1e-9 and solid_ok(st), st.Thickness.Value)
+    print("   %.2fs" % (time.time() - t))
+    return st
+
+
 def stencil_stage(doc):
     t = stage("stencil: plate, apertures, holes, label, overrides, windowpanes")
     src = stencil.find_sources(doc)[0]
@@ -160,6 +210,29 @@ def stencil_stage(doc):
     return st
 
 
+def persistence_stage(doc):
+    t = stage("save, reopen, recompute")
+    metal = stencil.make_stencil(doc, stencil.find_sources(doc)[0], "Top", "StencilMetal")
+    metal.StencilType = "Metal"
+    metal.Thickness = 0.15
+    doc.recompute()
+    path = os.path.join(OUT, "smoke.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    objs = [o for o in doc.Objects if getattr(o, "Type", "").startswith("Stencil")]
+    check("proxies restored", all(o.Proxy is not None for o in objs), [(o.Name, type(o.Proxy).__name__) for o in objs])
+    for o in objs:
+        o.touch()
+    doc.recompute()
+    bad = [o.Name for o in objs if not o.isValid() or (hasattr(o, "Shape") and o.Shape.Solids and not o.Shape.isValid())]
+    check("all objects valid after reopen + recompute", not bad, bad)
+    m = doc.getObject("StencilMetal")
+    check("metal thickness kept across save/load", abs(m.Thickness.Value - 0.15) < 1e-9, m.Thickness.Value)
+    print("   %.2fs" % (time.time() - t))
+    return doc
+
+
 def main():
     print("repo %s\nout  %s\nFreeCAD %s" % (REPO, OUT, ".".join(App.Version()[:3])))
     os.makedirs(OUT, exist_ok=True)
@@ -167,6 +240,8 @@ def main():
         geometry_stage()
         doc = document_stage()
         stencil_stage(doc)
+        scaling_stage(doc)
+        doc = persistence_stage(doc)
     except Exception:
         traceback.print_exc()
         RESULTS.append(("exception", False))

@@ -22,10 +22,11 @@ Restart FreeCAD; the workbench appears as **Solder Stencil**. To try it without 
    - Pick the preview layers (copper, silk, paste) and press **OK**. A `PCB` object (the bare board, with holes) and the flat previews appear.
 3. Select the `PCB` object and click **Create stencil**. A plate with one opening per paste pad, four mounting holes and an engraved label is built on top of the board.
 4. Adjust the stencil in the property editor; the model recomputes:
-   - *Stencil*: `Side` (Top/Bottom, bottom is mirrored), `Thickness`.
+   - *Stencil*: `StencilType` Printed/Metal, `Side` (Top/Bottom, bottom is mirrored), `Thickness` (Metal; for Printed it is `LayerHeight` x `LayerCount`).
+   - *Print*: `LayerHeight` 0.1 x `LayerCount` 2, `ReferenceThickness` 0.12, `ScalingMode` Area/UniformOffset/None, `NozzleDiameter` 0.4, `MinOpeningFactor` 2.
    - *Size*: `SizeMode` Border/Fixed, `Border`, `OuterSizeX/Y`, `CornerRadius`.
    - *Apertures*: `GlobalApertureOffset` (mm, negative shrinks) and `PadOverrides`, one line per pad: `U3#2=off`, `R4#1=-0.05`, or a whole component `U1=-0.03`. Pad ids are `<reference>#<n>`.
    - *Windowpane*: split pads larger than `WindowpaneMinArea` into panes.
    - *Mounting*, *Label*: corner holes, engraved text (`{project} {side} {thickness}` placeholders).
-   - *Result*: pad, aperture and opening counts, warnings.
+   - *Result*: pad, aperture and opening counts, warnings, and `Report` (one tab-separated line per pad: areas, paste volume vs. the reference stencil, IPC-7525 area ratio, narrowest width, scale, warnings).
 5. Export: select the stencil and use FreeCAD's *File → Export* for STEP, STL or 3MF.

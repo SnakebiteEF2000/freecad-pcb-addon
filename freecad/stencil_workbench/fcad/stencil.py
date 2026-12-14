@@ -16,6 +16,8 @@ import FreeCAD as App
 import Part
 
 from ..core import apertures as ap
+from ..core import geometry as g
+from ..core import scaling as sc
 from . import shapes, source
 from .props import StatelessProxy, add_property, set_if_changed
 
@@ -33,7 +35,8 @@ class StencilBuild:
     apertures: list = field(default_factory=list)  # final aperture faces
     holes: list = field(default_factory=list)  # [(x, y, diameter)] mounting holes
     label_faces: list = field(default_factory=list)
-    rows: list = field(default_factory=list)  # per-pad report rows (dicts)
+    rows: list = field(default_factory=list)  # per-pad core.scaling.ReportRow
+    settings: object = None  # core.scaling.ScalingSettings
     warnings: list = field(default_factory=list)
     pad_count: int = 0
     opening_count: int = 0
@@ -111,6 +114,96 @@ def windowpane_split(shape, web, grid_x, grid_y, max_cell):
     return [f for f in res.Faces if f.Area > MIN_FACE_AREA]
 
 
+def centroid(shape):
+    """Area centroid of the faces of a planar shape."""
+    total = 0.0
+    x = y = 0.0
+    for f in shape.Faces:
+        c = f.CenterOfMass
+        total += f.Area
+        x += c.x * f.Area
+        y += c.y * f.Area
+    if total <= 0:
+        bb = shape.BoundBox
+        return V(bb.Center.x, bb.Center.y, 0)
+    return V(x / total, y / total, 0)
+
+
+def face_min_width(face, deflection=0.002):
+    """Caliper width of the outer boundary (convex hull; see core.geometry)."""
+    pts = face.OuterWire.discretize(Deflection=deflection)
+    return g.min_width([(p.x, p.y) for p in pts])
+
+
+def shape_min_width(shape):
+    return min((face_min_width(f) for f in shape.Faces), default=0.0)
+
+
+def effective_thickness(obj):
+    """Printed: LayerHeight x LayerCount; Metal: the Thickness property."""
+    if obj.StencilType == "Printed":
+        return sc.printed_thickness(_value(obj.LayerHeight), obj.LayerCount)
+    return _value(obj.Thickness)
+
+
+def scaling_settings(obj, thickness):
+    return sc.ScalingSettings(
+        printed=obj.StencilType == "Printed",
+        mode=obj.ScalingMode,
+        thickness=thickness,
+        reference_thickness=_value(obj.ReferenceThickness),
+        nozzle=_value(obj.NozzleDiameter),
+        min_opening_factor=float(obj.MinOpeningFactor),
+        min_area_ratio=float(obj.MinAreaRatio),
+    )
+
+
+def print_scale(shape, settings):
+    """Apply print auto-scaling to one aperture. Returns (shape, scale text,
+    warnings); the shape may be None if it vanished."""
+    if not settings.scaling_active:
+        return shape, "", []
+    k = settings.target_area_scale
+    width = shape_min_width(shape)
+    min_open = settings.min_opening
+    warns = []
+    if settings.mode == "Area":
+        s = sc.linear_scale(settings.reference_thickness, settings.thickness)
+        s_used, clamped = sc.clamp_linear_scale(s, width, min_open)
+        if clamped:
+            warns.append("clamped to min opening (x%.3f instead of x%.3f)" % (s_used, s))
+        if s_used > 1.0:
+            warns.append("enlarged beyond the pad (thickness < reference)")
+        if abs(s_used - 1.0) < 1e-9:
+            return shape, "x1.000", warns
+        scaled = shape.copy()
+        scaled.scale(s_used, centroid(shape))
+        return scaled, "x%.3f" % s_used, warns
+    # UniformOffset: inset d so that area(d) = k * area
+    area, perimeter = shape.Area, shape.Length
+    target = area * k
+
+    def area_fn(d):
+        res = offset_shape(shape, -d)
+        return None if res is None else res.Area
+
+    if k < 1.0:
+        lo, hi = 0.0, sc.max_inset(width, min_open)
+        if hi <= 0.0:
+            warns.append("clamped to min opening (not inset)")
+            return shape, "inset 0.000", warns
+    else:
+        lo, hi = 2.0 * sc.inset_guess(area, perimeter, target) - 0.05, 0.0
+    guess = sc.inset_guess(area, perimeter, target)
+    d, _, reached = sc.solve_inset(area_fn, target, lo, hi, guess=guess)
+    if not reached:
+        warns.append("clamped to min opening (inset %.3f mm, area x%.2f instead of x%.2f)"
+                     % (d, (area_fn(d) or 0.0) / area, k))
+    if d < 0:
+        warns.append("enlarged beyond the pad (thickness < reference)")
+    return offset_shape(shape, -d), "inset %.3f" % d, warns
+
+
 def _bbox_tuple(face):
     bb = face.BoundBox
     return (bb.XMin, bb.YMin, bb.XMax, bb.YMax)
@@ -135,9 +228,11 @@ def build(obj, solids=True):
     side = obj.Side
     mirror = side == "Bottom"
     axis = data.center_x
-    thickness = _value(obj.Thickness)
+    thickness = effective_thickness(obj)
     if thickness <= 0:
         raise ValueError("Thickness must be > 0")
+    settings = scaling_settings(obj, thickness)
+    out.settings = settings
 
     board_box = _bbox_tuple(data.board_face)
     outer, warns = ap.outer_rect(
@@ -157,28 +252,23 @@ def build(obj, solids=True):
         out.warnings.append("no paste pads on the %s side: the stencil has no apertures" % side.lower())
     for pad, base in pads:
         ov = ap.override_for(overrides, pad.id, pad.component)
-        row = {
-            "id": pad.id,
-            "component": pad.component or "",
-            "x": pad.position[0],
-            "y": pad.position[1],
-            "override": ap.format_override(ov),
-            "warnings": [],
-        }
+        row = sc.ReportRow(pad.id, pad.component or "", pad.position[0], pad.position[1],
+                           override=ap.format_override(ov))
         out.rows.append(row)
         if base is None:
-            row["warnings"].append("pad image is empty")
+            row.warnings.append("pad image is empty")
             continue
-        row["area"] = base.Area
+        row.area = base.Area
         if ov is not None and ov.disabled:
-            row["warnings"].append("disabled by override")
-            row["final_area"] = 0.0
+            row.warnings.append("disabled by override")
             continue
         offset = ov.offset if ov is not None and ov.offset is not None else global_offset
         shape = offset_shape(base, offset)
+        if shape is not None:
+            shape, row.scale, warns = print_scale(shape, settings)
+            row.warnings.extend(warns)
         if shape is None:
-            row["warnings"].append("aperture vanished after offset %.3f mm" % offset)
-            row["final_area"] = 0.0
+            row.warnings.append("aperture vanished (offset %.3f mm)" % offset)
             continue
         pieces = list(shape.Faces)
         if obj.WindowpaneEnabled and shape.Area >= obj.WindowpaneMinArea:
@@ -189,9 +279,14 @@ def build(obj, solids=True):
                 obj.WindowpaneGridY,
                 _value(obj.WindowpaneMaxCell),
             )
-            row["panes"] = len(pieces)
-        row["final_area"] = sum(f.Area for f in pieces)
+            row.scale = (row.scale + " " if row.scale else "") + "%d panes" % len(pieces)
+        metrics = [sc.ApertureMetrics(f.Area, f.Length, face_min_width(f)) for f in pieces]
+        row.area_ratio, row.min_width, warns = sc.check_aperture(metrics, settings)
+        row.warnings.extend(warns)
+        row.final_area = sum(m.area for m in metrics)
+        row.volume_pct = sc.volume_pct(row.area, row.final_area, thickness, settings.reference_thickness)
         out.apertures.extend(pieces)
+    out.warnings.extend(sc.summarize(out.rows, settings))
     if mirror:
         out.apertures = [shapes.mirror_x(f, axis) for f in out.apertures]
 
@@ -285,7 +380,26 @@ class Stencil(StatelessProxy):
         a(obj, "App::PropertyLink", "Source", "Stencil", "PcbSource with the paste, outline and drill files")
         if "Side" not in obj.PropertiesList:
             a(obj, "App::PropertyEnumeration", "Side", "Stencil", "Board side (Bottom is mirrored)", ["Top", "Bottom"])
-        a(obj, "App::PropertyLength", "Thickness", "Stencil", "Plate thickness", 0.2)
+        if "StencilType" not in obj.PropertiesList:
+            a(obj, "App::PropertyEnumeration", "StencilType", "Stencil",
+              "Printed: thickness = LayerHeight x LayerCount and print auto-scaling; Metal: Thickness as set, "
+              "no scaling", ["Printed", "Metal"])
+        a(obj, "App::PropertyLength", "Thickness", "Stencil",
+          "Plate thickness (Printed: computed from LayerHeight x LayerCount)", 0.2)
+
+        a(obj, "App::PropertyLength", "LayerHeight", "Print", "Print layer height", sc.DEFAULT_LAYER_HEIGHT)
+        a(obj, "App::PropertyInteger", "LayerCount", "Print", "Number of layers in the plate", sc.DEFAULT_LAYER_COUNT)
+        a(obj, "App::PropertyLength", "ReferenceThickness", "Print",
+          "Stencil thickness the paste layer was designed for", sc.DEFAULT_REFERENCE_THICKNESS)
+        if "ScalingMode" not in obj.PropertiesList:
+            a(obj, "App::PropertyEnumeration", "ScalingMode", "Print",
+              "Area: scale apertures by sqrt(ref/t); UniformOffset: inset outlines to area x ref/t; None: off",
+              ["Area", "UniformOffset", "None"])
+        a(obj, "App::PropertyLength", "NozzleDiameter", "Print", "Printer nozzle diameter", sc.DEFAULT_NOZZLE)
+        a(obj, "App::PropertyFloat", "MinOpeningFactor", "Print",
+          "Minimum printable opening = factor x nozzle", sc.DEFAULT_MIN_OPENING_FACTOR)
+        a(obj, "App::PropertyLength", "MinOpening", "Print", "Minimum printable opening (computed)",
+          mode=1, output=True)
 
         if "SizeMode" not in obj.PropertiesList:
             a(obj, "App::PropertyEnumeration", "SizeMode", "Size",
@@ -298,6 +412,8 @@ class Stencil(StatelessProxy):
 
         a(obj, "App::PropertyDistance", "GlobalApertureOffset", "Apertures",
           "Offset of every aperture outline in mm (negative shrinks)", 0.0)
+        a(obj, "App::PropertyFloat", "MinAreaRatio", "Apertures",
+          "Warn below this IPC-7525 area ratio (area / (perimeter x thickness))", sc.IPC7525_MIN_AREA_RATIO)
         a(obj, "App::PropertyStringList", "PadOverrides", "Apertures",
           "Per-pad overrides, one per line: PADID=off or PADID=<offset mm>; "
           "a component name (e.g. U1=-0.05) applies to all its pads")
@@ -326,10 +442,43 @@ class Stencil(StatelessProxy):
         a(obj, "App::PropertyInteger", "OpeningCount", "Result", "Openings in the plate (overlaps merged)",
           mode=1, output=True)
         a(obj, "App::PropertyStringList", "Warnings", "Result", "Build warnings", mode=1, output=True)
+        a(obj, "App::PropertyStringList", "Report", "Result",
+          "Per-pad report, tab separated: " + ", ".join(sc.REPORT_COLUMNS), mode=1, output=True)
+        Stencil.update_modes(obj)
+
+    @staticmethod
+    def update_modes(obj):
+        """Thickness is derived for printed stencils; print settings are
+        hidden for metal ones."""
+        needed = ("StencilType", "Thickness", "LayerHeight", "LayerCount")
+        if not all(n in obj.PropertiesList for n in needed):
+            return
+        printed = obj.StencilType == "Printed"
+        obj.setEditorMode("Thickness", 1 if printed else 0)
+        for name in ("LayerHeight", "LayerCount", "ReferenceThickness", "ScalingMode", "NozzleDiameter",
+                     "MinOpeningFactor", "MinOpening"):
+            if name in obj.PropertiesList:
+                obj.setEditorMode(name, (1 if name == "MinOpening" else 0) if printed else 2)
+
+    def onChanged(self, obj, prop):
+        if "Restore" in obj.State:
+            return  # loading a document: keep the saved values
+        if prop in ("StencilType", "LayerHeight", "LayerCount"):
+            Stencil.update_modes(obj)
+            if "LayerCount" in obj.PropertiesList and "Thickness" in obj.PropertiesList:
+                if obj.StencilType == "Printed" and obj.LayerCount >= 1 and _value(obj.LayerHeight) > 0:
+                    set_if_changed(obj, "Thickness", effective_thickness(obj))
+                elif prop == "StencilType" and "ReferenceThickness" in obj.PropertiesList:
+                    obj.Thickness = obj.ReferenceThickness  # metal default: the design thickness
 
     def execute(self, obj):
         result = build(obj)
         obj.Shape = result.shape
+        thickness = effective_thickness(obj)
+        if abs(_value(obj.Thickness) - thickness) > 1e-12:
+            obj.Thickness = thickness
+        set_if_changed(obj, "MinOpening", result.settings.min_opening)
+        set_if_changed(obj, "Report", sc.report_lines(result.rows))
         set_if_changed(obj, "PadCount", result.pad_count)
         set_if_changed(obj, "ApertureCount", len(result.apertures))
         set_if_changed(obj, "OpeningCount", result.opening_count)
