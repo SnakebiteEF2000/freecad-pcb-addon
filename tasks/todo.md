@@ -19,7 +19,8 @@
   - `core/excellon.py`; G85 and routed (M15/G01/M16) slots; PTH/NPTH from TF/TA comments or caller default; routed arcs approximated as straight slots (warning)
 - [x] M4 Gerber → Part geometry (faces/wires), KiCad job-file / filename auto-detection of layers
   - `core/layers.py` (gbrjob > X2 attribute > filename), `fcad/shapes.py`; `tests/fc_smoke.py` started (run with `freecadcmd -M <repo>`)
-- [ ] M5 Import command + layer preview (colored, non-solid copper/silk)
+- [x] M5 Import command + layer preview (colored, non-solid copper/silk)
+  - `fcad/source.py` (PcbSource stores file paths, parse cache by path+mtime; LayerPreview), `gui/task_import.py`, `gui/viewproviders.py`; `tests/fc_gui_check.py` (offscreen GUI)
 - [ ] M6 Stencil FeaturePython: thickness, border/outer size, corner radius, global aperture offset, per-pad overrides, windowpane splitting, mounting holes, text label
 - [ ] M7 Print auto-scaling: layer height × layer count, reference thickness, volume-matched shrink (area or uniform), min opening = k × nozzle, IPC-7525 area-ratio report
 - [ ] M8 Alignment: pocket, rim, pins (pick drill holes), separate jig object

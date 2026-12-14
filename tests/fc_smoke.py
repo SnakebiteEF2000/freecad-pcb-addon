@@ -37,7 +37,7 @@ except ImportError:
 import FreeCAD as App  # noqa: E402
 
 from freecad.stencil_workbench.core import excellon, gerber, layers  # noqa: E402
-from freecad.stencil_workbench.fcad import shapes  # noqa: E402
+from freecad.stencil_workbench.fcad import shapes, source  # noqa: E402
 
 RESULTS = []
 
@@ -80,11 +80,32 @@ def geometry_stage():
     print("   %.2fs" % (time.time() - t))
 
 
+def document_stage():
+    t = stage("document: PcbSource and previews")
+    doc = App.newDocument("StencilSmoke")
+    roles = ("copper_top", "silk_top", "paste_top", "paste_bottom")
+    src, previews, ls = source.import_directory(doc, FIXTURE, roles)
+    doc.recompute()
+    check("PcbSource recomputed", src.isValid() and src.Shape.isValid(), src.getStatusString())
+    check("board solid", len(src.Shape.Solids) == 1, "%d solids, %.1f mm3" % (len(src.Shape.Solids), src.Shape.Volume))
+    check("pad/hole counts", (src.PadCountTop, src.PadCountBottom, src.HoleCount) == (116, 0, 214),
+          (src.PadCountTop, src.PadCountBottom, src.HoleCount))
+    check("thickness from job file", abs(src.BoardThickness.Value - 1.6) < 1e-9)
+    check("no source warnings", list(src.Warnings) == [], list(src.Warnings))
+    # paste_bottom is empty -> empty shape but valid object
+    for p in previews:
+        ok = p.isValid() and (len(p.Shape.Faces) > 0 or p.Role == "paste_bottom")
+        check("preview %s" % p.Role, ok, "%d faces, z=%.2f" % (len(p.Shape.Faces), p.Shape.BoundBox.ZMin if p.Shape.Faces else 0))
+    print("   %.2fs" % (time.time() - t))
+    return doc
+
+
 def main():
     print("repo %s\nout  %s\nFreeCAD %s" % (REPO, OUT, ".".join(App.Version()[:3])))
     os.makedirs(OUT, exist_ok=True)
     try:
         geometry_stage()
+        document_stage()
     except Exception:
         traceback.print_exc()
         RESULTS.append(("exception", False))

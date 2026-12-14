@@ -9,6 +9,7 @@
 | `freecad/stencil_workbench/gui/` | commands, view providers, task panels | `FreeCADGui`, `PySide` (FreeCAD shim) |
 | `tests/test_*.py` | pytest suite for `core/` | no |
 | `tests/fc_smoke.py` | headless end-to-end check run by `freecadcmd` | yes |
+| `tests/fc_gui_check.py` | workbench, commands and task panels, run by the FreeCAD GUI (offscreen) | yes |
 
 Keep geometry decisions (what to cut, how much to shrink, which warnings to raise) in `core/` where they can be unit-tested; `fcad/` only turns them into shapes.
 
@@ -19,11 +20,17 @@ Keep geometry decisions (what to cut, how much to shrink, which warnings to rais
 python3 -m venv .venv && .venv/bin/pip install pytest
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest
 
-# headless FreeCAD end-to-end test (FreeCAD 1.0 or newer)
-STENCIL_SMOKE_OUT=/tmp/stencil-smoke freecadcmd tests/fc_smoke.py
+# headless FreeCAD end-to-end test (FreeCAD 1.0 or newer); -M loads the addon from the checkout
+STENCIL_SMOKE_OUT=/tmp/stencil-smoke freecadcmd -M "$PWD" tests/fc_smoke.py
+
+# GUI check without a window; FREECAD_USER_HOME keeps your real FreeCAD profile untouched
+FREECAD_USER_HOME=/tmp/fc-home QT_QPA_PLATFORM=offscreen STENCIL_GUI_OUT=/tmp/gui.txt \
+    freecad -M "$PWD" tests/fc_gui_check.py; cat /tmp/gui.txt
 ```
 
-CI (`.github/workflows/tests.yml`) runs the pytest suite on Python 3.10 to 3.13. It cannot run FreeCAD, so run `tests/fc_smoke.py` locally for any change under `fcad/` or `gui/`.
+On macOS the binaries are `/Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd` and `.../bin/freecad`.
+
+CI (`.github/workflows/tests.yml`) runs the pytest suite on Python 3.10 to 3.13. It cannot run FreeCAD, so run `tests/fc_smoke.py` (and `tests/fc_gui_check.py` for `gui/`) locally for any change under `fcad/` or `gui/`.
 
 ## Conventions
 

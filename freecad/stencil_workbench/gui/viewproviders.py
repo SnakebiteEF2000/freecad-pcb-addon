@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""View providers (icons, colors, tree children, double-click editing)."""
+
+from .. import icon_path
+
+PREVIEW_COLORS = {
+    "copper": (0.85, 0.55, 0.20),
+    "silk": (0.95, 0.95, 0.95),
+    "paste": (0.60, 0.62, 0.66),
+}
+BOARD_COLOR = (0.10, 0.45, 0.18)
+
+
+def _style(vobj, color, transparency=0, display_mode=None):
+    for name, value in (("ShapeColor", color), ("LineColor", color), ("Transparency", transparency)):
+        try:
+            setattr(vobj, name, value)
+        except (AttributeError, ValueError, TypeError):
+            pass
+    if display_mode:
+        try:
+            vobj.DisplayMode = display_mode
+        except (AttributeError, ValueError, TypeError):
+            pass
+
+
+class _ViewProvider:
+    ICON = "Stencil.svg"
+
+    def __init__(self, vobj):
+        vobj.Proxy = self
+        self.Object = vobj.Object
+
+    def attach(self, vobj):
+        self.Object = vobj.Object
+
+    def getIcon(self):
+        return icon_path(self.ICON)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+
+class ViewProviderPcbSource(_ViewProvider):
+    ICON = "PcbSource.svg"
+
+    def claimChildren(self):
+        return [o for o in self.Object.InList if getattr(o, "Type", "") == "StencilLayerPreview"]
+
+
+class ViewProviderLayerPreview(_ViewProvider):
+    ICON = "PcbSource.svg"
+
+    def apply_style(self, vobj):
+        kind = vobj.Object.Role.split("_")[0]
+        _style(vobj, PREVIEW_COLORS.get(kind, (0.5, 0.5, 0.5)), 0, "Shaded")
+
+
+_KINDS = {
+    "source": (ViewProviderPcbSource, BOARD_COLOR, 60),
+    "preview": (ViewProviderLayerPreview, None, 0),
+}
+
+
+def attach(obj, kind):
+    """Give a new document object its view provider and default style."""
+    cls, color, transparency = _KINDS[kind]
+    vobj = obj.ViewObject
+    if vobj is None:
+        return
+    vp = cls(vobj)
+    if color is not None:
+        _style(vobj, color, transparency)
+    if hasattr(vp, "apply_style"):
+        vp.apply_style(vobj)
