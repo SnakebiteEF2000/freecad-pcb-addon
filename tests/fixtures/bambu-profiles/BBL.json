@@ -1,0 +1,67 @@
+{
+    "name": "Bambulab",
+    "version": "01.02.03.04",
+    "machine_model_list": [],
+    "machine_list": [
+        {
+            "name": "fdm_machine_common",
+            "sub_path": "machine/fdm_machine_common.json"
+        },
+        {
+            "name": "fixture P1 template machine_start_gcode",
+            "sub_path": "machine/fixture P1 template machine_start_gcode.json"
+        },
+        {
+            "name": "Bambu Lab P1S 0.4 nozzle",
+            "sub_path": "machine/Bambu Lab P1S 0.4 nozzle.json"
+        },
+        {
+            "name": "Bambu Lab P1P 0.4 nozzle",
+            "sub_path": "machine/Bambu Lab P1P 0.4 nozzle.json"
+        }
+    ],
+    "process_list": [
+        {
+            "name": "fdm_process_common",
+            "sub_path": "process/fdm_process_common.json"
+        },
+        {
+            "name": "0.20mm Standard @BBL X1C",
+            "sub_path": "process/0.20mm Standard @BBL X1C.json"
+        },
+        {
+            "name": "0.20mm Standard @BBL P1P",
+            "sub_path": "process/0.20mm Standard @BBL P1P.json"
+        }
+    ],
+    "filament_list": [
+        {
+            "name": "fdm_filament_common",
+            "sub_path": "filament/fdm_filament_common.json"
+        },
+        {
+            "name": "fdm_filament_template_direct_dual",
+            "sub_path": "filament/fdm_filament_template_direct_dual.json"
+        },
+        {
+            "name": "Bambu PETG Basic @base",
+            "sub_path": "filament/Bambu PETG Basic @base.json"
+        },
+        {
+            "name": "Bambu PETG Basic @BBL X1C",
+            "sub_path": "filament/Bambu PETG Basic @BBL X1C.json"
+        },
+        {
+            "name": "Generic PETG @base",
+            "sub_path": "filament/Generic PETG @base.json"
+        },
+        {
+            "name": "Generic PETG",
+            "sub_path": "filament/Generic PETG.json"
+        },
+        {
+            "name": "Generic PETG HF @BBL P1P",
+            "sub_path": "filament/Generic PETG HF @BBL P1P.json"
+        }
+    ]
+}

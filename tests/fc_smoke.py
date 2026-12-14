@@ -37,9 +37,10 @@ except ImportError:
 
 import FreeCAD as App  # noqa: E402
 
+from freecad.stencil_workbench.core import bambu as bb  # noqa: E402
 from freecad.stencil_workbench.core import excellon, gerber, layers  # noqa: E402
 from freecad.stencil_workbench.core import writers  # noqa: E402
-from freecad.stencil_workbench.fcad import export, jig, shapes, source, stencil  # noqa: E402
+from freecad.stencil_workbench.fcad import bambu, calibration, export, jig, shapes, source, stencil  # noqa: E402
 
 RESULTS = []
 BOARD_CENTRE = (123.3, -124.125)  # centre of the fixture's Edge.Cuts bbox (100.0, -148.4)..(146.6, -99.85)
@@ -476,12 +477,178 @@ def export_stage(doc):
     print("   %.2fs" % (time.time() - t))
 
 
+def compensation_stage(doc):
+    import math
+
+    t = stage("XY compensation")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top", "StencilComp")
+    check("new stencils default to PrintXYCompensation 0.05", abs(st.PrintXYCompensation.Value - 0.05) < 1e-12)
+    st.PrintXYCompensation = 0.0
+    doc.recompute()
+    base, vol0 = report_rows(st), st.Shape.Volume
+    st.PrintXYCompensation = 0.05
+    doc.recompute()
+    rows, vol1 = report_rows(st), st.Shape.Volume
+    check("compensated stencil: valid, 116 openings", solid_ok(st) and st.OpeningCount == 116, describe(st))
+    designed = ("final_mm2", "volume_pct", "area_ratio", "min_width", "scale")
+    same = [p for p in rows if any(rows[p][k] != base[p][k] for k in designed)]
+    check("report: paste %, area ratio, width unchanged (designed opening)", not same, same[:5])
+    grown = [p for p in rows if float(rows[p]["model_mm2"]) <= float(rows[p]["final_mm2"])]
+    check("report: model_mm2 > final_mm2 for every pad", not grown, grown[:5])
+    d1 = rows["D1#1"]
+    final, ar = float(d1["final_mm2"]), float(d1["area_ratio"])
+    perimeter = final / (ar * st.Thickness.Value)
+    expected = final + perimeter * 0.05 + math.pi * 0.05 ** 2  # convex outline offset with arc joins
+    check("D1#1 modelled area = final + P c + pi c^2", abs(float(d1["model_mm2"]) - expected) < 0.01 * expected,
+          (d1["final_mm2"], d1["model_mm2"], "%.4f" % expected))
+    removed = sum(float(r["model_mm2"]) - float(r["final_mm2"]) for r in rows.values()) * st.Thickness.Value
+    check("plate volume shrinks by the extra opening area x thickness", abs((vol0 - vol1) - removed) < 0.01 * removed,
+          "%.4f vs %.4f mm3" % (vol0 - vol1, removed))
+    st.StencilType = "Metal"
+    doc.recompute()
+    rows = report_rows(st)
+    check("metal stencil ignores the compensation", all(r["model_mm2"] == r["final_mm2"] for r in rows.values()))
+    doc.removeObject(st.Name)
+    doc.recompute()
+    print("   %.2fs" % (time.time() - t))
+
+
+def hole_widths(shape, z=0.0):
+    """(x, y) extents of the openings in the face at height z, sorted."""
+    faces = [f for f in shape.Faces if abs(f.BoundBox.ZMin - z) < 1e-6 and abs(f.BoundBox.ZMax - z) < 1e-6]
+    out = []
+    for f in faces:
+        for w in f.Wires:
+            if not w.isSame(f.OuterWire):
+                out.append((round(w.BoundBox.XLength, 4), round(w.BoundBox.YLength, 4)))
+    return sorted(out)
+
+
+def calibration_stage(doc):
+    t = stage("calibration plate")
+    cal = calibration.make_calibration(doc)
+    doc.recompute()
+    shp = cal.Shape
+    check("calibration: single valid solid, 0.2 mm, 30 openings",
+          cal.isValid() and shp.isValid() and len(shp.Solids) == 1 and abs(cal.Thickness.Value - 0.2) < 1e-9
+          and cal.FeatureCount == 30 and abs(shp.BoundBox.ZMin) < 1e-9 and abs(shp.BoundBox.ZMax - 0.2) < 1e-9,
+          (cal.FeatureCount, list(cal.Warnings), "%.1f x %.1f" % (shp.BoundBox.XLength, shp.BoundBox.YLength)))
+    holes = hole_widths(shp)
+    slots = sorted(w for w, h in holes if h > 4.0)
+    widths = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2]
+    check("calibration: 30 openings through the plate, slots 0.3 to 1.2 mm",
+          len(holes) == 30 and all(abs(a - b) < 1e-3 for a, b in zip(slots, widths)) and len(slots) == 10, holes[:6])
+    engraved = [f for f in shp.Faces if abs(f.BoundBox.ZMax - 0.1) < 1e-6 and abs(f.BoundBox.ZMin - 0.1) < 1e-6]
+    check("calibration: labels engraved", len(engraved) >= 11, "%d engraved floor faces" % len(engraved))
+    cal.PrintXYCompensation = 0.05
+    cal.Measurements = ["0.6=0.48", "slot 0.8 = 0.70"]
+    doc.recompute()
+    slots = sorted(w for w, h in hole_widths(cal.Shape) if h > 4.0)
+    check("calibration: openings modelled 2 x 0.05 wider",
+          len(slots) == 10 and all(abs(a - b - 0.1) < 1e-3 for a, b in zip(slots, widths)), slots[:3])
+    # measured on a plate modelled with +0.05: ((0.7 - 0.48) / 2 + (0.9 - 0.70) / 2) / 2 = 0.105
+    check("calibration: suggested compensation from measurements",
+          abs(cal.SuggestedCompensation.Value - 0.105) < 1e-9, cal.SuggestedCompensation.Value)
+    st = doc.getObject("StencilScaling")  # printed, 0.08 x 3
+    linked = calibration.make_calibration(doc, st, "StencilCalibrationLinked")
+    doc.recompute()
+    check("calibration linked to a stencil uses its layers (0.08 x 3)",
+          abs(linked.Thickness.Value - 0.24) < 1e-9 and abs(linked.Shape.BoundBox.ZMax - 0.24) < 1e-9
+          and "Hidden" in linked.getEditorMode("Printer") and "Hidden" in linked.getEditorMode("LayerHeight"),
+          (linked.Thickness.Value, linked.getEditorMode("Printer")))
+    print("   %.2fs" % (time.time() - t))
+
+
+def bambu_stage(doc):
+    import json
+    import zipfile
+
+    t = stage("Bambu Studio projects")
+    try:
+        profiles = bb.find_profiles()
+    except bb.ProfileError as exc:
+        print("   SKIPPED: %s" % exc)
+        return
+    print("   profiles %s (%s)" % (profiles.root, profiles.version))
+    manifest = []
+
+    def export_one(obj, tag, flipped=False):
+        path = os.path.join(OUT, "bambu_%s.3mf" % tag)
+        info = bambu.export_project(obj, path)
+        with zipfile.ZipFile(path) as zf:
+            names = set(zf.namelist())
+            cfg = json.loads(zf.read("Metadata/project_settings.config"))
+            main = zf.read("3D/3dmodel.model").decode()
+        lh = bb.num(info["layer_height"])
+        ok = ({"Metadata/project_settings.config", "Metadata/model_settings.config", "Metadata/slice_info.config",
+               "3D/3dmodel.model", bb.OBJECT_PATH} <= names
+              and cfg["layer_height"] == lh and cfg["initial_layer_print_height"] == bb.num(info["first_layer_height"])
+              and cfg["raft_layers"] == str(info["raft_layers"]) and info["flipped"] == flipped
+              and 'transform="1 0 0 0 1 0 0 0 1 128 128 ' in main and not info["warnings"])
+        check("bambu %s: %s" % (tag, bambu.describe(info)), ok, info["warnings"] or path)
+        manifest.append({k: info[k] for k in ("path", "layer_height", "object_layers", "raft_layers",
+                                              "first_layer_height", "ironing", "overrides", "size")})
+        return info
+
+    st = doc.getObject("Stencil")  # printed 0.1 x 2, PrintXYCompensation 0.05, AlignmentMode None
+    info = export_one(st, "p1s_petg_textured")
+    check("bambu: plain plate = LayerCount layers", info["object_layers"] == 2 and info["size"][2] < 0.2 + 1e-6,
+          info["size"])
+    st.UseRaft = True
+    export_one(st, "p1s_raft")
+    st.UseRaft = False
+    st.BuildPlate = "Cool Plate"
+    try:
+        bambu.export_project(st, os.path.join(OUT, "bambu_cool.3mf"))
+        check("bambu: PETG on the Cool Plate refused", False)
+    except bb.ProfileError as exc:
+        check("bambu: PETG on the Cool Plate refused", "Cool Plate" in str(exc), exc)
+    st.BuildPlate = "Textured PEI Plate"
+
+    sc_st = doc.getObject("StencilScaling")  # printed 0.08 x 3
+    sc_st.Printer, sc_st.Filament, sc_st.BuildPlate = "P1P", "Generic PETG", "High Temp Plate"
+    sc_st.Ironing, sc_st.Brim = False, True
+    export_one(sc_st, "p1p_generic_hightemp")
+
+    align = doc.getObject("StencilAlign")  # pins on
+    align.AlignmentMode = "Pocket"
+    doc.recompute()
+    info = export_one(align, "pocket_turned_over", flipped=True)
+    check("bambu: pocket stencil turned over, 18 layers (0.2 plate + 1.6 frame)", info["object_layers"] == 18,
+          info["size"])
+    align.AlignmentMode = "None"
+    doc.recompute()
+
+    export_one(doc.getObject("StencilCalibration"), "calibration")
+    linked = export_one(doc.getObject("StencilCalibrationLinked"), "calibration_linked")
+    check("bambu: linked calibration exported with the stencil's settings",
+          linked["machine"] == "Bambu Lab P1P 0.4 nozzle" and abs(linked["layer_height"] - 0.08) < 1e-12
+          and linked["layer_count"] == 3)
+    st.StencilType = "Metal"
+    try:
+        bambu.options(st)
+        check("bambu: metal stencil refused", False)
+    except ValueError as exc:
+        check("bambu: metal stencil refused", "printed" in str(exc), exc)
+    st.StencilType = "Printed"
+    doc.recompute()
+    with open(os.path.join(OUT, "bambu_manifest.json"), "w") as fh:
+        json.dump(manifest, fh, indent=2)
+    print("   slice them: python3 %s %s" % (os.path.join(REPO, "tests", "bambu_slice_check.py"),
+                                           os.path.join(OUT, "bambu_manifest.json")))
+    print("   %.2fs" % (time.time() - t))
+
+
 def persistence_stage(doc):
     t = stage("save, reopen, recompute")
     metal = stencil.make_stencil(doc, stencil.find_sources(doc)[0], "Top", "StencilMetal")
     metal.StencilType = "Metal"
     metal.Thickness = 0.15
+    old = stencil.make_stencil(doc, stencil.find_sources(doc)[0], "Top", "StencilOld")
     doc.recompute()
+    for name in ("PrintXYCompensation",) + bambu.PROPERTY_NAMES:  # saved as before bambu-export, not recomputed
+        old.removeProperty(name)
     path = os.path.join(OUT, "smoke.FCStd")
     doc.saveAs(path)
     App.closeDocument(doc.Name)
@@ -499,6 +666,11 @@ def persistence_stage(doc):
     bb = src.Shape.BoundBox
     check("CenterOnOrigin kept across save/load", src.CenterOnOrigin and near((bb.Center.x, bb.Center.y), (0.0, 0.0)),
           (src.CenterOnOrigin, bb.Center))
+    old = doc.getObject("StencilOld")
+    check("older document: PrintXYCompensation 0 (geometry unchanged), Bambu properties added",
+          old.PrintXYCompensation.Value == 0.0 and all(n in old.PropertiesList for n in bambu.PROPERTY_NAMES)
+          and old.Printer == "P1S" and old.OpeningCount == 116,
+          [n for n in bambu.PROPERTY_NAMES if n not in old.PropertiesList])
     print("   %.2fs" % (time.time() - t))
     return doc
 
@@ -514,6 +686,9 @@ def main():
         alignment_stage(doc)
         origin_stage(doc)
         export_stage(doc)
+        compensation_stage(doc)
+        calibration_stage(doc)
+        bambu_stage(doc)
         doc = persistence_stage(doc)
     except Exception:
         traceback.print_exc()

@@ -1,0 +1,5 @@
+{
+    "name": "fixture P1 template machine_start_gcode",
+    "instantiation": "false",
+    "machine_start_gcode": "START P1"
+}

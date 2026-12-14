@@ -49,3 +49,16 @@
 ## Verification
 - Parser tests vs. hand-checked KiCad Gerbers
 - freecadcmd headless build of stencil from sample, export all formats, check solid validity
+
+## feat/bambu-export (2026-12-14)
+Branch `feat/bambu-export` from `main`, one PR (text in `tasks/prs/feat/bambu-export.md`).
+- [x] XY compensation: `PrintXYCompensation` (Print group, mm per side, default 0.05, printed only), applied to each final piece after scaling and windowpanes; report metrics (paste %, area ratio, width) stay on the designed opening, new `model_mm2` column = modelled geometry; restored documents get 0.0 so their geometry does not change
+- [x] Calibration plate: `core/calibration.py` (layout, measurements -> suggested compensation), `fcad/calibration.py` (`StencilCalibration`, optional link to a stencil whose layer and Bambu settings it uses), `Stencil_CreateCalibration`
+- [x] Bambu project export: `core/bambu.py` (find the installed BBL profiles, resolve inherits/include, stencil overrides, raft, build plate, 3MF writer, gcode layer parser), `fcad/bambu.py` (properties group Bambu, mesh, orientation), `Stencil_ExportBambu` for stencils and calibration plates
+  - presets are read from the installed Bambu Studio at export time (not bundled: Bambu profiles are AGPL)
+  - Pocket/Rim/pins stencils are rotated 180 deg about X so the plate top lies on the bed
+  - Cool Plate + PETG: Bambu's presets have no bed temperature (0) -> clear export error
+- [x] Tests: pytest (compensation, calibration layout, resolver on a fixture preset tree, 3MF structure, gcode parser), smoke stages, GUI check, `tests/bambu_slice_check.py` (Bambu CLI slice with a scratch `--datadir`)
+- [x] README (compensation, calibration procedure, Bambu export, raft trade-off), CONTRIBUTING, lessons
+- [x] `core/scaling.max_inset`: insets below 1e-9 mm count as none (pads exactly at the min opening no longer flip between "not inset" and "inset 0.000 mm")
+- [x] Verified: pytest, smoke, offscreen GUI, Bambu CLI slices of the smoke exports and of all 48 printer x filament x plate x raft combinations

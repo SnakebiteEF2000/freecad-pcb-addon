@@ -12,6 +12,12 @@ Neither may make an aperture narrower than the printable minimum opening
 (MinOpening = factor x nozzle) unless it already was; such apertures are
 clamped and flagged. Every final aperture gets the IPC-7525 area ratio
 area / (perimeter x thickness), which should be >= 0.66.
+
+Printers make small openings smaller than modelled. XY compensation grows
+every final aperture by a fixed offset per side after all of the above, so
+the printed opening comes out at the designed size. The report's paste
+volume, area ratio and width describe the designed opening (before
+compensation); `model_mm2` is the area of the modelled, compensated opening.
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ DEFAULT_LAYER_COUNT = 2
 DEFAULT_REFERENCE_THICKNESS = 0.12
 DEFAULT_NOZZLE = 0.4
 DEFAULT_MIN_OPENING_FACTOR = 2.0
+DEFAULT_XY_COMPENSATION = 0.05  # mm per side the printer closes an opening
 IPC7525_MIN_AREA_RATIO = 0.66
 
 REPORT_COLUMNS = (
@@ -39,6 +46,7 @@ REPORT_COLUMNS = (
     "scale",
     "override",
     "warnings",
+    "model_mm2",
 )
 
 
@@ -81,9 +89,15 @@ def clamp_linear_scale(scale, width, min_open):
     return scale, False
 
 
+# Insets below this count as none, so a pad exactly at the min opening
+# (width - min_open = +-1e-14 from float noise) always reports "not inset".
+INSET_EPS = 1e-9
+
+
 def max_inset(width, min_open):
     """Largest inset that keeps width - 2d >= min(width, min_open)."""
-    return max(0.0, (width - min_open) / 2.0)
+    d = (width - min_open) / 2.0
+    return d if d > INSET_EPS else 0.0
 
 
 def inset_guess(area, perimeter, target, corner=math.pi):
@@ -151,6 +165,12 @@ class ScalingSettings:
     nozzle: float = DEFAULT_NOZZLE
     min_opening_factor: float = DEFAULT_MIN_OPENING_FACTOR
     min_area_ratio: float = IPC7525_MIN_AREA_RATIO
+    xy_compensation: float = 0.0  # mm per side, printed stencils only
+
+    @property
+    def compensation(self):
+        """Offset per side applied to the final apertures (0 for metal)."""
+        return self.xy_compensation if self.printed else 0.0
 
     @property
     def min_opening(self):
@@ -201,8 +221,10 @@ class ReportRow:
     scale: str = ""
     override: str = ""
     warnings: list = field(default_factory=list)
+    model_area: float = None  # modelled (compensated) area; None = final_area
 
     def to_line(self):
+        model = self.final_area if self.model_area is None else self.model_area
         return "\t".join(
             [
                 self.pad,
@@ -217,6 +239,7 @@ class ReportRow:
                 self.scale,
                 self.override,
                 "; ".join(self.warnings),
+                "%.4f" % model,
             ]
         )
 

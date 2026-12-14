@@ -37,6 +37,9 @@ def test_clamp_linear_scale():
     assert sc.clamp_linear_scale(1.1, 0.5, 0.8) == (1.1, False)
     assert sc.max_inset(1.0, 0.8) == pytest.approx(0.1)
     assert sc.max_inset(0.5, 0.8) == 0.0
+    # a pad exactly at the min opening is not inset, whatever the float noise
+    assert sc.max_inset(0.8 + 1e-14, 0.8) == 0.0
+    assert sc.max_inset(0.1 + 0.7, 0.8) == 0.0  # 0.7999999999999999
 
 
 def rect_area(w, h):
@@ -111,3 +114,26 @@ def test_report_roundtrip_and_summary():
     assert parsed[0]["warnings"].startswith("area ratio")
     summary = sc.summarize(rows, sc.ScalingSettings())
     assert summary == ["1 pad(s) below the IPC-7525 area ratio 0.66"]
+
+
+def test_xy_compensation_only_for_printed_stencils():
+    printed = sc.ScalingSettings(printed=True, xy_compensation=0.05)
+    metal = sc.ScalingSettings(printed=False, xy_compensation=0.05)
+    assert printed.compensation == pytest.approx(0.05)
+    assert metal.compensation == 0.0
+    assert sc.ScalingSettings().compensation == 0.0
+    assert sc.DEFAULT_XY_COMPENSATION == pytest.approx(0.05)
+
+
+def test_report_keeps_designed_metrics_and_adds_model_area():
+    # 1.0 x 0.5 mm designed opening, modelled 0.05 mm larger per side
+    c = 0.05
+    model = (1.0 + 2 * c) * (0.5 + 2 * c) - (4 - math.pi) * c * c  # arc-joined offset
+    row = sc.ReportRow("R1#1", "R1", 0, 0, 0.8, 0.5, 125, 0.833, 0.5, "x0.775", "", [], model)
+    assert sc.REPORT_COLUMNS[-1] == "model_mm2" and sc.REPORT_COLUMNS[-2] == "warnings"
+    parsed = sc.parse_report_lines(sc.report_lines([row]))[0]
+    assert parsed["final_mm2"] == "0.5000" and parsed["min_width"] == "0.500"
+    assert float(parsed["model_mm2"]) == pytest.approx(model, abs=1e-4)
+    # no compensation: the modelled area is the final area
+    plain = sc.parse_report_lines(sc.report_lines([sc.ReportRow("R2#1", final_area=0.25)]))[0]
+    assert plain["model_mm2"] == "0.2500"
