@@ -25,7 +25,8 @@
   - `core/apertures.py` (overrides, windowpane grid, plate/holes/label layout), `fcad/stencil.py`; apertures and holes cut in 2D, one extrusion, label cut in 3D; README quick start
 - [x] M7 Print auto-scaling: layer height × layer count, reference thickness, volume-matched shrink (area or uniform), min opening = k × nozzle, IPC-7525 area-ratio report
   - `core/scaling.py`; never shrinks an aperture below min(its width, MinOpening) (clamped + flagged); report as tab-separated `Report` lines incl. paste volume %
-- [ ] M8 Alignment: pocket, rim, pins (pick drill holes), separate jig object
+- [x] M8 Alignment: pocket, rim, pins (pick drill holes), separate jig object
+  - `core/alignment.py`, stencil `AlignmentMode` None/Pocket/Rim + `AlignmentPins` (combinable, printed only), `fcad/jig.py` (`StencilJig` linked to the stencil, shares `plate_layout`)
 - [ ] M9 Task panel UI for all parameters + per-pad warning list
 - [ ] M10 Export: STEP, STL, 3MF, DXF, SVG
 - [ ] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README

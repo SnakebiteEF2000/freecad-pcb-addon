@@ -80,7 +80,18 @@ def create_stencil_checks():
     return st
 
 
-HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks]
+def create_jig_checks():
+    doc = App.ActiveDocument
+    st = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilStencil"][0]
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(st)
+    Gui.runCommand("Stencil_CreateJig")
+    jigs = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilJig"]
+    check("Stencil_CreateJig command", len(jigs) == 1 and jigs[0].Shape.isValid(), [o.Name for o in doc.Objects])
+    check("jig view provider", jigs[0].ViewObject.Proxy.__class__.__name__ == "ViewProviderJig")
+
+
+HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, create_jig_checks]
 
 
 def main():

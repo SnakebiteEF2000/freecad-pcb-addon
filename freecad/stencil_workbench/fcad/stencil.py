@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import FreeCAD as App
 import Part
 
+from ..core import alignment as al
 from ..core import apertures as ap
 from ..core import geometry as g
 from ..core import scaling as sc
@@ -35,6 +36,7 @@ class StencilBuild:
     apertures: list = field(default_factory=list)  # final aperture faces
     holes: list = field(default_factory=list)  # [(x, y, diameter)] mounting holes
     label_faces: list = field(default_factory=list)
+    pins: list = field(default_factory=list)  # [(x, y, peg diameter, hole index)] alignment pegs
     rows: list = field(default_factory=list)  # per-pad core.scaling.ReportRow
     settings: object = None  # core.scaling.ScalingSettings
     warnings: list = field(default_factory=list)
@@ -216,6 +218,125 @@ def _value(q):
     return float(q.Value) if hasattr(q, "Value") else float(q)
 
 
+@dataclass
+class PlateLayout:
+    """Plate outline, board and mounting holes of a stencil (mirrored for the
+    bottom side), shared by the stencil and its jig."""
+
+    outer: tuple
+    outer_face: Part.Face
+    board_face: Part.Face
+    board_box: tuple
+    axis: float
+    mirror: bool
+    holes: list  # [(x, y, diameter)]
+    warnings: list
+
+
+def plate_layout(obj, data):
+    mirror = obj.Side == "Bottom"
+    axis = data.center_x
+    board_box = _bbox_tuple(data.board_face)  # symmetric about axis, so also valid mirrored
+    warnings = []
+    outer, warns = ap.outer_rect(
+        board_box, obj.SizeMode, _value(obj.Border), _value(obj.OuterSizeX), _value(obj.OuterSizeY)
+    )
+    warnings.extend(warns)
+    holes = []
+    if obj.MountingHoles:
+        d = _value(obj.MountingHoleDiameter)
+        pts, warns = ap.mounting_holes(outer, board_box, d, _value(obj.MountingHoleInset))
+        warnings.extend(warns)
+        holes = [(x, y, d) for x, y in pts]
+    return PlateLayout(
+        outer,
+        shapes.rect_face(*outer, radius=_value(obj.CornerRadius)),
+        shapes.mirror_x(data.board_face, axis) if mirror else data.board_face,
+        board_box,
+        axis,
+        mirror,
+        holes,
+        warnings,
+    )
+
+
+def board_offset_face(board_face, offset):
+    """Board outline (outer boundary only) grown by `offset`."""
+    outline = Part.Face(board_face.OuterWire)
+    if abs(offset) < 1e-9:
+        return outline
+    return outline.makeOffset2D(offset, 0, False, False, False)
+
+
+def alignment_pins(obj, data, layout, apertures=()):
+    """Pegs for the selected (or automatically chosen) drill holes.
+    Returns (pins [(x, y, peg_d, index)], warnings)."""
+    holes = data.holes
+    warnings = []
+    if list(obj.PinHoles):
+        indices, errors = al.validate_pin_holes(list(obj.PinHoles), holes)
+        warnings.extend(errors)
+    else:
+        indices = al.auto_pin_holes(holes)
+        if not indices:
+            warnings.append("alignment pins: no drill hole >= 1 mm to use")
+    pins = []
+    for i in indices:
+        h = holes[i]
+        d = al.peg_diameter(h.diameter, _value(obj.PinClearance))
+        if d is None:
+            warnings.append("alignment pin skipped: hole %s too small for clearance %.2f mm"
+                            % (al.describe_hole(i, h), _value(obj.PinClearance)))
+            continue
+        x = 2.0 * layout.axis - h.x if layout.mirror else h.x
+        peg = shapes.circle_face(x, h.y, d)
+        if any(peg.BoundBox.intersect(f.BoundBox) and peg.common(f).Area > 1e-6 for f in apertures):
+            warnings.append("alignment pin skipped: %s overlaps a paste aperture" % al.describe_hole(i, h))
+            continue
+        pins.append((x, h.y, d, i))
+    return pins, warnings
+
+
+def underside_solids(obj, data, layout, hole_faces, out):
+    """Pocket frame or rim, and alignment pegs, below the plate (z < 0)."""
+    solids = []
+    mode = obj.AlignmentMode
+    if obj.StencilType != "Printed":
+        if mode != "None" or obj.AlignmentPins:
+            out.warnings.append("alignment pocket/rim/pins are only built for printed stencils")
+        return solids
+    if mode == "Pocket":
+        depth = _value(obj.PocketDepth)
+        if depth > data.thickness + 1e-6:
+            out.warnings.append("PocketDepth %.2f > board thickness %.2f: the board will hang below the plate"
+                                % (depth, data.thickness))
+        pocket = board_offset_face(layout.board_face, _value(obj.PocketClearance))
+        frame = layout.outer_face.cut([pocket] + hole_faces)
+        if not frame.Faces:
+            out.warnings.append("pocket leaves no frame: increase the border")
+        else:
+            solids.append(frame.extrude(V(0, 0, -depth)))
+    elif mode == "Rim":
+        c = _value(obj.RimClearance)
+        inner = board_offset_face(layout.board_face, c)
+        outer = board_offset_face(layout.board_face, c + _value(obj.RimWidth))
+        ring = outer.cut([inner] + hole_faces).common(layout.outer_face)
+        if ring.Area < outer.Area - inner.Area - 1e-3:
+            out.warnings.append("rim clipped by the plate outline: increase the border")
+        if _value(obj.RimHeight) > data.thickness:
+            out.warnings.append("RimHeight > board thickness: the stencil rests on the rim, not on the board")
+        if ring.Faces:
+            solids.append(ring.extrude(V(0, 0, -_value(obj.RimHeight))))
+    if obj.AlignmentPins:
+        pins, warns = alignment_pins(obj, data, layout, out.apertures)
+        out.warnings.extend(warns)
+        out.pins = pins
+        length = _value(obj.PinLength)
+        for x, y, d, _ in pins:
+            solids.append(shapes.circle_face(x, y, d).extrude(V(0, 0, -length)))
+    return solids
+
+
 def build(obj, solids=True):
     """Compute the stencil. With solids=False only the 2D layout is built
     (used by the DXF/SVG exporters)."""
@@ -226,21 +347,18 @@ def build(obj, solids=True):
     data = source.board_data(src)
     out.warnings.extend(data.warnings)
     side = obj.Side
-    mirror = side == "Bottom"
-    axis = data.center_x
+    layout = plate_layout(obj, data)
+    out.warnings.extend(layout.warnings)
+    mirror, axis, outer, board_box = layout.mirror, layout.axis, layout.outer, layout.board_box
     thickness = effective_thickness(obj)
     if thickness <= 0:
         raise ValueError("Thickness must be > 0")
     settings = scaling_settings(obj, thickness)
     out.settings = settings
 
-    board_box = _bbox_tuple(data.board_face)
-    outer, warns = ap.outer_rect(
-        board_box, obj.SizeMode, _value(obj.Border), _value(obj.OuterSizeX), _value(obj.OuterSizeY)
-    )
-    out.warnings.extend(warns)
-    out.outer_face = shapes.rect_face(*outer, radius=_value(obj.CornerRadius))
-    out.board_face = shapes.mirror_x(data.board_face, axis) if mirror else data.board_face
+    out.outer_face = layout.outer_face
+    out.board_face = layout.board_face
+    out.holes = layout.holes
 
     # ---- apertures
     overrides, errors = ap.parse_overrides(obj.PadOverrides)
@@ -290,12 +408,7 @@ def build(obj, solids=True):
     if mirror:
         out.apertures = [shapes.mirror_x(f, axis) for f in out.apertures]
 
-    # ---- mounting holes and label (plate frame, symmetric, not mirrored)
-    if obj.MountingHoles:
-        d = _value(obj.MountingHoleDiameter)
-        pts, warns = ap.mounting_holes(outer, board_box, d, _value(obj.MountingHoleInset))
-        out.warnings.extend(warns)
-        out.holes = [(x, y, d) for x, y in pts]
+    # ---- label (plate frame, not mirrored)
     text = ap.expand_label(
         obj.LabelText or "",
         project=src.Project or src.Label,
@@ -317,6 +430,11 @@ def build(obj, solids=True):
         return out
 
     body = plate2d.extrude(V(0, 0, thickness))
+    below = underside_solids(obj, data, layout, hole_faces, out)
+    if below:
+        body = body.fuse(below)
+        if len(body.Solids) != 1:
+            out.warnings.append("stencil body has %d solids" % len(body.Solids))
     tools = []
     if out.label_faces:
         depth = min(_value(obj.LabelDepth), 0.8 * thickness)
@@ -425,6 +543,24 @@ class Stencil(StatelessProxy):
         a(obj, "App::PropertyInteger", "WindowpaneGridY", "Windowpane", "Panes in Y (0 = automatic)", 0)
         a(obj, "App::PropertyLength", "WindowpaneMaxCell", "Windowpane", "Largest pane edge for the automatic grid", 2.0)
 
+        if "AlignmentMode" not in obj.PropertiesList:
+            a(obj, "App::PropertyEnumeration", "AlignmentMode", "Alignment",
+              "None; Pocket: underside frame with a board-shaped recess; Rim: walls around the board outline",
+              list(al.ALIGNMENT_MODES))
+        a(obj, "App::PropertyLength", "PocketClearance", "Alignment", "Gap between board edge and pocket wall", 0.1)
+        a(obj, "App::PropertyLength", "PocketDepth", "Alignment",
+          "Pocket depth = frame height below the plate (default: board thickness)", 1.6)
+        a(obj, "App::PropertyLength", "RimHeight", "Alignment", "Rim wall height below the plate", 1.2)
+        a(obj, "App::PropertyLength", "RimWidth", "Alignment", "Rim wall width", 1.2)
+        a(obj, "App::PropertyLength", "RimClearance", "Alignment", "Gap between board edge and rim", 0.1)
+        a(obj, "App::PropertyBool", "AlignmentPins", "Alignment", "Pegs into board drill holes", False)
+        a(obj, "App::PropertyIntegerList", "PinHoles", "Alignment",
+          "Drill hole indices for pegs (PTH file first, then NPTH; empty = two farthest NPTH holes >= 1 mm)")
+        a(obj, "App::PropertyLength", "PinClearance", "Alignment", "Peg clearance per side", 0.1)
+        a(obj, "App::PropertyLength", "PinLength", "Alignment", "Peg length below the plate", 1.6)
+        a(obj, "App::PropertyIntegerList", "PinHolesUsed", "Result", "Drill holes that got a peg",
+          mode=1, output=True)
+
         a(obj, "App::PropertyBool", "MountingHoles", "Mounting", "Holes at the four plate corners", True)
         a(obj, "App::PropertyLength", "MountingHoleDiameter", "Mounting", "Mounting hole diameter", 3.2)
         a(obj, "App::PropertyLength", "MountingHoleInset", "Mounting", "Hole centre distance from the plate edges", 5.0)
@@ -479,6 +615,7 @@ class Stencil(StatelessProxy):
             obj.Thickness = thickness
         set_if_changed(obj, "MinOpening", result.settings.min_opening)
         set_if_changed(obj, "Report", sc.report_lines(result.rows))
+        set_if_changed(obj, "PinHolesUsed", [p[3] for p in result.pins])
         set_if_changed(obj, "PadCount", result.pad_count)
         set_if_changed(obj, "ApertureCount", len(result.apertures))
         set_if_changed(obj, "OpeningCount", result.opening_count)
@@ -493,6 +630,9 @@ def make_stencil(doc, src, side="Top", name="Stencil"):
     Stencil(obj)
     obj.Source = src
     obj.Side = side
+    board = _value(src.BoardThickness)
+    obj.PocketDepth = board
+    obj.PinLength = board
     obj.Label = "%s stencil %s" % (src.Label, side.lower())
     if App.GuiUp:
         from ..gui import viewproviders

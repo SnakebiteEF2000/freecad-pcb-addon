@@ -37,7 +37,7 @@ except ImportError:
 import FreeCAD as App  # noqa: E402
 
 from freecad.stencil_workbench.core import excellon, gerber, layers  # noqa: E402
-from freecad.stencil_workbench.fcad import shapes, source, stencil  # noqa: E402
+from freecad.stencil_workbench.fcad import jig, shapes, source, stencil  # noqa: E402
 
 RESULTS = []
 
@@ -210,6 +210,71 @@ def stencil_stage(doc):
     return st
 
 
+def inside(shape, x, y, z):
+    return shape.isInside(App.Vector(x, y, z), 1e-6, True)
+
+
+def alignment_stage(doc):
+    t = stage("alignment: pocket, rim, pins, jig")
+    src = stencil.find_sources(doc)[0]
+    st = stencil.make_stencil(doc, src, "Top", "StencilAlign")
+    st.AlignmentMode = "Pocket"
+    doc.recompute()
+    shp = st.Shape
+    cx, cy = 123.3, -124.125  # board centre
+    check("pocket: single valid solid", solid_ok(st), describe(st))
+    check("pocket: frame reaches z = -1.6", abs(shp.BoundBox.ZMin + 1.6) < 1e-6, shp.BoundBox.ZMin)
+    check("pocket: recess empty, frame solid",
+          not inside(shp, cx, cy, -0.8) and inside(shp, 100.0 - 0.1 - 2.0, cy, -0.8) and not inside(shp, 100.0 - 0.05, cy, -0.8))
+    check("pocket: 116 apertures", st.ApertureCount == 116 and st.OpeningCount == 116, describe(st))
+
+    st.AlignmentMode = "Rim"
+    doc.recompute()
+    shp = st.Shape
+    rim_x = 100.0 - st.RimClearance.Value - st.RimWidth.Value / 2.0
+    check("rim: single valid solid", solid_ok(st), describe(st))
+    check("rim: wall at the board edge, open inside and outside",
+          inside(shp, rim_x, cy, -0.6) and not inside(shp, 100.0 + 1.0, cy, -0.6) and not inside(shp, rim_x - 3.0, cy, -0.6)
+          and abs(shp.BoundBox.ZMin + st.RimHeight.Value) < 1e-6)
+
+    st.AlignmentMode = "None"
+    st.AlignmentPins = True
+    doc.recompute()
+    holes = source.board_data(src).holes
+    used = list(st.PinHolesUsed)
+    check("pins: auto-selected two NPTH holes", solid_ok(st) and len(used) == 2 and all(holes[i].plated is False for i in used),
+          [(i, holes[i].diameter, holes[i].x, holes[i].y) for i in used])
+    h = holes[used[0]]
+    check("pins: peg below the plate in the hole", inside(st.Shape, h.x, h.y, -0.8) and not inside(st.Shape, h.x + h.diameter / 2 - 0.05, h.y, -0.8))
+
+    st.AlignmentMode = "Pocket"
+    st.PinHoles = [210, 211]  # H1, H2 (3.2 mm NPTH)
+    doc.recompute()
+    check("pocket + selected pins combined", solid_ok(st) and list(st.PinHolesUsed) == [210, 211], describe(st))
+
+    st.AlignmentMode = "None"
+    jg = jig.make_jig(doc, st)
+    doc.recompute()
+    shp = jg.Shape
+    check("jig: single valid solid", jg.isValid() and shp.isValid() and len(shp.Solids) == 1, list(jg.Warnings))
+    check("jig: pocket flush with the board (1.6 deep), floor below",
+          not inside(shp, cx, cy, -0.8) and inside(shp, cx, cy, -2.6) and abs(shp.BoundBox.ZMin + 3.6) < 1e-6)
+    x, y, _ = (st.Shape.BoundBox.XMin + st.MountingHoleInset.Value, st.Shape.BoundBox.YMin + st.MountingHoleInset.Value, 0)
+    check("jig: pins in the stencil mounting holes", inside(shp, x, y, 1.5) and abs(shp.BoundBox.ZMax - 3.0) < 1e-6)
+    hx, hy = holes[210].x, holes[210].y
+    check("jig: relief hole under the stencil peg", not inside(shp, hx, hy, -2.6))
+    check("jig: no warnings", list(jg.Warnings) == [], list(jg.Warnings))
+
+    bot = stencil.make_stencil(doc, src, "Bottom", "StencilAlignBottom")
+    bot.AlignmentMode = "Rim"
+    bot.AlignmentPins = True
+    bot.PinHoles = [209]  # 3.0 mm NPTH at x 117.8: mirrored to 2 * 123.3 - 117.8 = 128.8
+    doc.recompute()
+    check("bottom: rim + mirrored peg", solid_ok(bot) and inside(bot.Shape, 128.8, -143.4, -0.8)
+          and not inside(bot.Shape, 117.8, -143.4, -0.8), describe(bot))
+    print("   %.2fs" % (time.time() - t))
+
+
 def persistence_stage(doc):
     t = stage("save, reopen, recompute")
     metal = stencil.make_stencil(doc, stencil.find_sources(doc)[0], "Top", "StencilMetal")
@@ -241,6 +306,7 @@ def main():
         doc = document_stage()
         stencil_stage(doc)
         scaling_stage(doc)
+        alignment_stage(doc)
         doc = persistence_stage(doc)
     except Exception:
         traceback.print_exc()

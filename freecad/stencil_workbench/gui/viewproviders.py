@@ -10,6 +10,7 @@ PREVIEW_COLORS = {
 }
 BOARD_COLOR = (0.10, 0.45, 0.18)
 STENCIL_COLOR = (0.72, 0.75, 0.78)
+JIG_COLOR = (0.88, 0.62, 0.19)
 
 
 def _style(vobj, color, transparency=0, display_mode=None):
@@ -67,10 +68,15 @@ class ViewProviderStencil(_ViewProvider):
     ICON = "Stencil.svg"
 
 
+class ViewProviderJig(_ViewProvider):
+    ICON = "StencilJig.svg"
+
+
 _KINDS = {
     "source": (ViewProviderPcbSource, BOARD_COLOR, 60),
     "preview": (ViewProviderLayerPreview, None, 0),
     "stencil": (ViewProviderStencil, STENCIL_COLOR, 0),
+    "jig": (ViewProviderJig, JIG_COLOR, 0),
 }
 
 

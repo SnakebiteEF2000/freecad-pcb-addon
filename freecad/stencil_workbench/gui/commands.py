@@ -69,6 +69,28 @@ def _create_stencil():
     Gui.Selection.addSelection(obj)
 
 
+def _selected_stencil():
+    for o in Gui.Selection.getSelection():
+        if getattr(o, "Type", "") == "StencilStencil":
+            return o
+    return None
+
+
+def _create_jig():
+    from ..fcad import jig
+
+    st = _selected_stencil()
+    if st is None:
+        return
+    doc = st.Document
+    doc.openTransaction("Create stencil jig")
+    obj = jig.make_jig(doc, st)
+    doc.recompute()
+    doc.commitTransaction()
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(obj)
+
+
 _COMMANDS = {
     "Stencil_Import": _Command(
         "StencilImport.svg",
@@ -84,11 +106,19 @@ _COMMANDS = {
         _create_stencil,
         lambda: _no_task_dialog() and _selected_or_only_source() is not None,
     ),
+    "Stencil_CreateJig": _Command(
+        "StencilJig.svg",
+        "Create printing jig",
+        "Create a carrier plate for the selected stencil: board-shaped pocket (PCB flush) and pins in the "
+        "stencil's mounting holes",
+        _create_jig,
+        lambda: _no_task_dialog() and _selected_stencil() is not None,
+    ),
 }
 
 # Command names shown in the toolbar and menu, in order.
-TOOLBAR = ["Stencil_Import", "Stencil_Create"]
-MENU = ["Stencil_Import", "Stencil_Create"]
+TOOLBAR = ["Stencil_Import", "Stencil_Create", "Stencil_CreateJig"]
+MENU = ["Stencil_Import", "Stencil_Create", "Stencil_CreateJig"]
 
 
 def register():

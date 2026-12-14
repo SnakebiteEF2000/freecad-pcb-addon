@@ -27,6 +27,11 @@ Restart FreeCAD; the workbench appears as **Solder Stencil**. To try it without 
    - *Size*: `SizeMode` Border/Fixed, `Border`, `OuterSizeX/Y`, `CornerRadius`.
    - *Apertures*: `GlobalApertureOffset` (mm, negative shrinks) and `PadOverrides`, one line per pad: `U3#2=off`, `R4#1=-0.05`, or a whole component `U1=-0.03`. Pad ids are `<reference>#<n>`.
    - *Windowpane*: split pads larger than `WindowpaneMinArea` into panes.
+   - *Alignment* (printed stencils; combinable):
+     - `AlignmentMode` **Pocket**: a frame below the plate with a board-shaped recess (`PocketClearance` 0.1, `PocketDepth` = board thickness), so stencil and board sit flat together.
+     - `AlignmentMode` **Rim**: walls around the board outline (`RimHeight`, `RimWidth`, `RimClearance`).
+     - `AlignmentPins`: pegs into drill holes. `PinHoles` takes hole indices, PTH file first, then NPTH; leave it empty to use the two farthest-apart NPTH holes of at least 1 mm. Also `PinClearance` and `PinLength`.
    - *Mounting*, *Label*: corner holes, engraved text (`{project} {side} {thickness}` placeholders).
    - *Result*: pad, aperture and opening counts, warnings, and `Report` (one tab-separated line per pad: areas, paste volume vs. the reference stencil, IPC-7525 area ratio, narrowest width, scale, warnings).
-5. Export: select the stencil and use FreeCAD's *File → Export* for STEP, STL or 3MF.
+5. Optional: select the stencil and click **Create printing jig**. It builds a carrier plate whose pocket holds the PCB flush with the top, with pins that go through the stencil's mounting holes. Use it with `AlignmentMode` None.
+6. Export: select the stencil and use FreeCAD's *File → Export* for STEP, STL or 3MF.
