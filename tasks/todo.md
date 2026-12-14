@@ -1,0 +1,28 @@
+# FreeCAD Solder Stencil Workbench — Plan
+
+## Decisions (2026-12-14)
+- Target: FreeCAD 1.0+, Addon Manager workbench (package.xml), PySide shim
+- Inputs: F/B.Paste, Edge.Cuts, Excellon drills, copper/silk (preview only)
+- Parser: own pure-Python RS-274X + Excellon (no deps)
+- Stencil types: 3D-printed and laser/metal
+- Alignment: underside pocket, raised rim, pins through drill holes, separate jig
+- Export: STEP, STL/3MF, DXF, SVG
+- Single board only (no panels) in v1
+- Parametric FeaturePython objects (recompute on property change)
+
+## Milestones
+- [ ] M1 Scaffold: package.xml, InitGui.py, workbench, icons, `freecad/stencil/` package
+- [ ] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
+- [ ] M3 Excellon parser: tools, holes, slots, units/zeros
+- [ ] M4 Gerber → Part geometry (faces/wires), KiCad job-file / filename auto-detection of layers
+- [ ] M5 Import command + layer preview (colored, non-solid copper/silk)
+- [ ] M6 Stencil FeaturePython: thickness, border/outer size, corner radius, global aperture offset, per-pad overrides, windowpane splitting, mounting holes, text label
+- [ ] M7 Print auto-scaling: layer height × layer count, reference thickness, volume-matched shrink (area or uniform), min opening = k × nozzle, IPC-7525 area-ratio report
+- [ ] M8 Alignment: pocket, rim, pins (pick drill holes), separate jig object
+- [ ] M9 Task panel UI for all parameters + per-pad warning list
+- [ ] M10 Export: STEP, STL, 3MF, DXF, SVG
+- [ ] M11 Tests: pytest for parsers/math; freecadcmd smoke test on a sample KiCad Gerber set; README
+
+## Verification
+- Parser tests vs. hand-checked KiCad Gerbers
+- freecadcmd headless build of stencil from sample, export all formats, check solid validity
