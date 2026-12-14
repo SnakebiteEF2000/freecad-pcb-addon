@@ -80,3 +80,11 @@ def test_expand_label():
     assert ap.expand_label("{project} {side} {thickness}mm", project="fb", side="TOP", thickness="0.20") == "fb TOP 0.20mm"
     assert ap.expand_label("{unknown} x", project="p") == "{unknown} x"
     assert ap.expand_label("broken {", project="p") == "broken {"
+
+
+def test_merge_overrides():
+    lines = ["U1=-0.05", "R4#1=off", "C8#1=0.1"]
+    new, errors = ap.merge_overrides(lines, {"R4#1": "", "C8#1": "-0.02", "D1#1": "off", "X#1": "bogus"})
+    assert new == ["U1=-0.05", "C8#1=-0.02", "D1#1=off"]
+    assert len(errors) == 1 and "bogus" in errors[0]
+    assert ap.merge_overrides([], {})[0] == []

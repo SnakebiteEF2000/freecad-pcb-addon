@@ -67,6 +67,7 @@ def _create_stencil():
     doc.commitTransaction()
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(obj)
+    Gui.getDocument(doc.Name).setEdit(obj.Name, 0)
 
 
 def _selected_stencil():
@@ -74,6 +75,12 @@ def _selected_stencil():
         if getattr(o, "Type", "") == "StencilStencil":
             return o
     return None
+
+
+def _edit_stencil():
+    st = _selected_stencil()
+    if st is not None:
+        Gui.getDocument(st.Document.Name).setEdit(st.Name, 0)
 
 
 def _create_jig():
@@ -106,6 +113,13 @@ _COMMANDS = {
         _create_stencil,
         lambda: _no_task_dialog() and _selected_or_only_source() is not None,
     ),
+    "Stencil_Edit": _Command(
+        "StencilEdit.svg",
+        "Edit stencil...",
+        "Open the stencil task panel: all parameters, pin holes and the per-pad report",
+        _edit_stencil,
+        lambda: _no_task_dialog() and _selected_stencil() is not None,
+    ),
     "Stencil_CreateJig": _Command(
         "StencilJig.svg",
         "Create printing jig",
@@ -117,8 +131,8 @@ _COMMANDS = {
 }
 
 # Command names shown in the toolbar and menu, in order.
-TOOLBAR = ["Stencil_Import", "Stencil_Create", "Stencil_CreateJig"]
-MENU = ["Stencil_Import", "Stencil_Create", "Stencil_CreateJig"]
+TOOLBAR = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig"]
+MENU = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig"]
 
 
 def register():

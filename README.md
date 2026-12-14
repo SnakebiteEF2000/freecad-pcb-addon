@@ -20,8 +20,13 @@ Restart FreeCAD; the workbench appears as **Solder Stencil**. To try it without 
 2. **Import Gerbers** (toolbar or *Stencil* menu): choose the fabrication output directory, e.g. `tests/fixtures/flarm-bridge/`.
    - Layers are detected from the KiCad job file (`.gbrjob`), the X2 attributes inside the files, or the file names. Every path can be overridden.
    - Pick the preview layers (copper, silk, paste) and press **OK**. A `PCB` object (the bare board, with holes) and the flat previews appear.
-3. Select the `PCB` object and click **Create stencil**. A plate with one opening per paste pad, four mounting holes and an engraved label is built on top of the board.
-4. Adjust the stencil in the property editor; the model recomputes:
+3. Select the `PCB` object and click **Create stencil**. A plate with one opening per paste pad, four mounting holes and an engraved label is built on top of the board, and the stencil task panel opens.
+4. Adjust the stencil in the task panel (double-click the stencil or use **Edit stencil** to reopen it) or in the property editor:
+   - The task panel has one tab per group below. **Apply** recomputes and keeps the panel open; **Cancel** reverts everything applied since it opened.
+   - The **Report** tab lists every pad: area, final area, paste volume relative to the reference stencil, area ratio, narrowest width, scale and warnings. Pads with warnings are highlighted. Type `off` or an offset in mm in the *Override* column and press Apply.
+   - On the *Alignment* tab, tick drill holes for pegs. NPTH and large holes are listed first.
+
+   The properties:
    - *Stencil*: `StencilType` Printed/Metal, `Side` (Top/Bottom, bottom is mirrored), `Thickness` (Metal; for Printed it is `LayerHeight` x `LayerCount`).
    - *Print*: `LayerHeight` 0.1 x `LayerCount` 2, `ReferenceThickness` 0.12, `ScalingMode` Area/UniformOffset/None, `NozzleDiameter` 0.4, `MinOpeningFactor` 2.
    - *Size*: `SizeMode` Border/Fixed, `Border`, `OuterSizeX/Y`, `CornerRadius`.

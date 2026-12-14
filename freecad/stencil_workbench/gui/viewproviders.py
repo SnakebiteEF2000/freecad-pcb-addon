@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """View providers (icons, colors, tree children, double-click editing)."""
 
+import FreeCADGui as Gui
+
 from .. import icon_path
 
 PREVIEW_COLORS = {
@@ -66,6 +68,29 @@ class ViewProviderLayerPreview(_ViewProvider):
 
 class ViewProviderStencil(_ViewProvider):
     ICON = "Stencil.svg"
+
+    def setEdit(self, vobj, mode=0):
+        if mode != 0:
+            return None
+        from .task_stencil import StencilTaskPanel
+
+        Gui.Control.showDialog(StencilTaskPanel(vobj.Object))
+        return True
+
+    def unsetEdit(self, vobj, mode=0):
+        if mode != 0:
+            return None
+        Gui.Control.closeDialog()
+        return True
+
+    def doubleClicked(self, vobj):
+        if Gui.Control.activeDialog():
+            return False
+        vobj.Document.setEdit(vobj.Object.Name, 0)
+        return True
+
+    def claimChildren(self):
+        return []
 
 
 class ViewProviderJig(_ViewProvider):

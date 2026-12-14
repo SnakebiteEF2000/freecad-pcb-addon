@@ -80,6 +80,61 @@ def create_stencil_checks():
     return st
 
 
+def stencil_panel_checks():
+    from PySide import QtGui
+
+    from freecad.stencil_workbench.gui.task_stencil import StencilTaskPanel
+
+    doc = App.ActiveDocument
+    st = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilStencil"][0]
+    # Stencil_Create opened the panel via setEdit
+    gdoc = Gui.getDocument(doc.Name)
+    check("create opens the task panel", bool(Gui.Control.activeDialog()) and gdoc.getInEdit() is not None)
+    panel = Gui.Control.activeDialog() and _active_panel()
+    check("active panel is the stencil panel", isinstance(panel, StencilTaskPanel), type(panel).__name__)
+    boxes = Gui.getMainWindow().findChildren(QtGui.QDialogButtonBox)
+    texts = sorted({b.text().replace("&", "") for box in boxes for b in box.buttons()})
+    check("standard buttons OK/Apply/Cancel", {"OK", "Apply", "Cancel"} <= set(texts), texts)
+    check("report table filled", panel.table.rowCount() == 116, panel.table.rowCount())
+    check("hole list filled", panel.hole_list.count() == 214, panel.hole_list.count())
+    # edit: printed 0.1 x 3, disable a pad in the table, pick two pin holes, alignment rim
+    w = panel.props.widgets
+    w["LayerCount"].setValue(3)
+    check("thickness follows layers in the panel", abs(w["Thickness"].value() - 0.3) < 1e-9 and not w["Thickness"].isEnabled())
+    col = list(panel.table.horizontalHeaderItem(c).text() for c in range(panel.table.columnCount())).index("Override")
+    panel.table.item(0, col).setText("off")
+    w["AlignmentMode"].setCurrentIndex(w["AlignmentMode"].findText("Rim"))
+    w["AlignmentPins"].setChecked(True)
+    for k in range(panel.hole_list.count()):
+        item = panel.hole_list.item(k)
+        if item.text().startswith("#210 ") or item.text().startswith("#211 "):
+            from PySide import QtCore
+
+            item.setCheckState(QtCore.Qt.Checked)
+    panel.clicked(QtGui.QDialogButtonBox.Apply)
+    check("apply: thickness 0.3, override, pins, rim",
+          abs(st.Thickness.Value - 0.3) < 1e-9 and list(st.PadOverrides) == ["U3#1=off"]
+          and list(st.PinHolesUsed) == [210, 211] and st.AlignmentMode == "Rim" and st.ApertureCount == 115,
+          (st.Thickness.Value, list(st.PadOverrides), list(st.PinHolesUsed), st.ApertureCount))
+    check("report refreshed after apply", "disabled" in panel.table.item(0, panel.table.columnCount() - 1).text())
+    panel.reject()
+    check("cancel rolls back to the state before the panel",
+          abs(st.Thickness.Value - 0.2) < 1e-9 and list(st.PadOverrides) == [] and st.AlignmentMode == "None"
+          and st.ApertureCount == 116, (st.Thickness.Value, list(st.PadOverrides), st.ApertureCount))
+    check("panel closed", not Gui.Control.activeDialog() and gdoc.getInEdit() is None)
+    gdoc.setEdit(st.Name, 0)
+    panel = _active_panel()
+    panel.props.widgets["Border"].setValue(12.0)
+    panel.accept()
+    check("OK applies and closes", abs(st.Border.Value - 12.0) < 1e-9 and not Gui.Control.activeDialog())
+
+
+def _active_panel():
+    from freecad.stencil_workbench.gui.task_stencil import StencilTaskPanel
+
+    return StencilTaskPanel.current
+
+
 def create_jig_checks():
     doc = App.ActiveDocument
     st = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilStencil"][0]
@@ -91,7 +146,7 @@ def create_jig_checks():
     check("jig view provider", jigs[0].ViewObject.Proxy.__class__.__name__ == "ViewProviderJig")
 
 
-HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, create_jig_checks]
+HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, stencil_panel_checks, create_jig_checks]
 
 
 def main():

@@ -58,6 +58,32 @@ def format_override(override):
     return "%g" % override.offset
 
 
+def merge_overrides(lines, edits):
+    """Apply per-pad edits {pad_id: text} to override lines. Empty text
+    removes the pad's own line; other lines (components, other pads, comments)
+    are kept in order. Returns (new_lines, errors) and rejects invalid text."""
+    errors = []
+    replaced = {}
+    for pad_id, text in edits.items():
+        text = text.strip()
+        if text:
+            _, errs = parse_overrides(["%s=%s" % (pad_id, text)])
+            if errs:
+                errors.extend(errs)
+                continue
+        replaced[pad_id] = text
+    out = []
+    for line in lines or []:
+        key = line.partition("=")[0].strip()
+        if key in replaced:
+            continue
+        out.append(line)
+    for pad_id, text in replaced.items():
+        if text:
+            out.append("%s=%s" % (pad_id, text))
+    return out, errors
+
+
 # ---------------------------------------------------------------- windowpane
 
 
