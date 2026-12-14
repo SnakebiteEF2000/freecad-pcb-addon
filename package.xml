@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>Solder Stencil</name>
-  <description>Import KiCad Gerber/Excellon files and generate parametric solder-paste stencils (3D-printed or metal) with print auto-scaling, IPC-7525 area-ratio report, alignment features (pocket, rim, pins, jig) and STEP/STL/3MF/DXF/SVG export.</description>
+  <description>Import KiCad Gerber/Excellon files and generate parametric solder-paste stencils (3D-printed or metal) with print auto-scaling, IPC-7525 area-ratio report, alignment features (pocket, rim, pins, jig), XY compensation with a calibration plate, STEP/STL/3MF/DXF/SVG export and Bambu Studio project export.</description>
   <version>0.1.0</version>
   <date>2026-12-14</date>
   <maintainer email="SnakebiteEF2000@users.noreply.github.com">SnakebiteEF2000</maintainer>

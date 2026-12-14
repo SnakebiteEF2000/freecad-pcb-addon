@@ -1,0 +1,20 @@
+{
+    "type": "machine",
+    "name": "Bambu Lab P1P 0.4 nozzle",
+    "inherits": "fdm_machine_common",
+    "from": "system",
+    "setting_id": "T2",
+    "instantiation": "true",
+    "include": "fixture P1 template machine_start_gcode",
+    "printer_model": "Bambu Lab P1P",
+    "printable_area": [
+        "0x0",
+        "256x0",
+        "256x256",
+        "0x256"
+    ],
+    "printer_extruder_variant": [
+        "Direct Drive Standard",
+        "Direct Drive High Flow"
+    ]
+}

@@ -1,0 +1,19 @@
+{
+    "type": "filament",
+    "name": "Bambu PETG Basic @BBL X1C",
+    "inherits": "Bambu PETG Basic @base",
+    "from": "system",
+    "setting_id": "T5",
+    "instantiation": "true",
+    "include": [
+        "fdm_filament_template_direct_dual"
+    ],
+    "nozzle_temperature": [
+        "255",
+        "255"
+    ],
+    "compatible_printers": [
+        "Bambu Lab P1S 0.4 nozzle",
+        "Bambu Lab P1P 0.4 nozzle"
+    ]
+}

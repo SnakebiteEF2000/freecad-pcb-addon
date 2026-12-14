@@ -1,0 +1,8 @@
+{
+    "type": "filament",
+    "name": "Generic PETG @base",
+    "inherits": "Bambu PETG Basic @base",
+    "from": "system",
+    "instantiation": "false",
+    "filament_id": "GFG99"
+}

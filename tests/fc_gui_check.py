@@ -120,8 +120,17 @@ def stencil_panel_checks():
     check("standard buttons OK/Apply/Cancel", {"OK", "Apply", "Cancel"} <= set(texts), texts)
     check("report table filled", panel.table.rowCount() == 116, panel.table.rowCount())
     check("hole list filled", panel.hole_list.count() == 214, panel.hole_list.count())
-    # edit: printed 0.1 x 3, disable a pad in the table, pick two pin holes, alignment rim
     w = panel.props.widgets
+    titles = [panel.tabs.tabText(i) for i in range(panel.tabs.count())]
+    headers = [panel.table.horizontalHeaderItem(c).text() for c in range(panel.table.columnCount())]
+    check("Bambu tab, compensation field, model column",
+          "Bambu" in titles and "PrintXYCompensation" in w and "Model mm²" in headers and headers[-1] == "Warnings",
+          (titles, headers))
+    check("raft fields disabled without UseRaft", not w["RaftLayers"].isEnabled() and w["Printer"].isEnabled())
+    w["UseRaft"].setChecked(True)
+    check("raft fields enabled with UseRaft", w["RaftLayers"].isEnabled() and w["RaftFirstLayerHeight"].isEnabled())
+    w["UseRaft"].setChecked(False)
+    # edit: printed 0.1 x 3, disable a pad in the table, pick two pin holes, alignment rim
     w["LayerCount"].setValue(3)
     check("thickness follows layers in the panel", abs(w["Thickness"].value() - 0.3) < 1e-9 and not w["Thickness"].isEnabled())
     col = list(panel.table.horizontalHeaderItem(c).text() for c in range(panel.table.columnCount())).index("Override")
@@ -169,6 +178,18 @@ def create_jig_checks():
     check("jig view provider", jigs[0].ViewObject.Proxy.__class__.__name__ == "ViewProviderJig")
 
 
+def create_calibration_checks():
+    doc = App.ActiveDocument
+    st = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilStencil"][0]
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(st)
+    Gui.runCommand("Stencil_CreateCalibration")
+    cals = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilCalibration"]
+    check("Stencil_CreateCalibration command", len(cals) == 1 and cals[0].Shape.isValid() and cals[0].Stencil == st
+          and cals[0].FeatureCount == 30, [o.Name for o in doc.Objects])
+    check("calibration view provider", cals[0].ViewObject.Proxy.__class__.__name__ == "ViewProviderCalibration")
+
+
 def export_command_checks():
     """Run the export commands with the save dialog stubbed to a scratch path."""
     from PySide import QtGui
@@ -199,12 +220,48 @@ def export_command_checks():
                     os.remove(path)
                 Gui.runCommand(name)
                 check("%s %s" % (name, obj.Name), active and os.path.exists(path) and os.path.getsize(path) > 0, path)
+        bambu_export_checks(target, out_dir)
     finally:
         QtGui.QFileDialog.getSaveFileName = original
 
 
+def bambu_export_checks(target, out_dir):
+    import json
+    import zipfile
+
+    from freecad.stencil_workbench.core import bambu as bb
+    from freecad.stencil_workbench.gui import commands
+
+    try:
+        bb.find_profiles()
+    except bb.ProfileError as exc:
+        LINES.append("(Bambu export command skipped: %s)" % exc)
+        return
+    doc = App.ActiveDocument
+    jg = [o for o in doc.Objects if getattr(o, "Type", "") == "StencilJig"][0]
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(jg)
+    check("Stencil_ExportBambu inactive for a jig", not commands._COMMANDS["Stencil_ExportBambu"].IsActive())
+    for kind in ("StencilStencil", "StencilCalibration"):
+        obj = [o for o in doc.Objects if getattr(o, "Type", "") == kind][0]
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(obj)
+        path = os.path.join(out_dir, "%s_bambu" % obj.Name)  # extension appended
+        target["path"] = path
+        if os.path.exists(path + ".3mf"):
+            os.remove(path + ".3mf")
+        active = commands._COMMANDS["Stencil_ExportBambu"].IsActive()
+        Gui.runCommand("Stencil_ExportBambu")
+        ok = active and os.path.exists(path + ".3mf")
+        if ok:
+            with zipfile.ZipFile(path + ".3mf") as zf:
+                cfg = json.loads(zf.read("Metadata/project_settings.config"))
+            ok = cfg["layer_height"] == "0.1" and cfg["printer_settings_id"] == "Bambu Lab P1S 0.4 nozzle"
+        check("Stencil_ExportBambu %s" % obj.Name, ok, path + ".3mf")
+
+
 HOOKS = [workbench_checks, import_panel_checks, create_stencil_checks, stencil_panel_checks, create_jig_checks,
-         export_command_checks, import_uncentred_checks]
+         create_calibration_checks, export_command_checks, import_uncentred_checks]
 
 
 def main():

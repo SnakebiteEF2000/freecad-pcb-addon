@@ -19,11 +19,15 @@ from ..core import alignment as al
 from ..core import apertures as ap
 from ..core import geometry as g
 from ..core import scaling as sc
-from . import shapes, source
+from . import bambu, shapes, source
 from .props import StatelessProxy, add_property, set_if_changed
 
 V = App.Vector
 MIN_FACE_AREA = 1e-6
+XY_COMPENSATION_DOC = (
+    "Mm per side the printer closes an opening (measure it with the calibration plate). Every final aperture "
+    "is modelled this much larger; the report's paste %, area ratio and width stay on the designed size"
+)
 
 
 @dataclass
@@ -158,6 +162,7 @@ def scaling_settings(obj, thickness):
         nozzle=_value(obj.NozzleDiameter),
         min_opening_factor=float(obj.MinOpeningFactor),
         min_area_ratio=float(obj.MinAreaRatio),
+        xy_compensation=_value(obj.PrintXYCompensation),
     )
 
 
@@ -205,6 +210,22 @@ def print_scale(shape, settings):
     if d < 0:
         warns.append("enlarged beyond the pad (thickness < reference)")
     return offset_shape(shape, -d), "inset %.3f" % d, warns
+
+
+def compensate(pieces, offset, row=None):
+    """Grow each final aperture piece by the XY compensation (per side).
+    Pieces that vanish (negative offset) are dropped with a row warning."""
+    if abs(offset) < 1e-9:
+        return pieces
+    out = []
+    for f in pieces:
+        res = offset_shape(f, offset)
+        if res is None:
+            if row is not None:
+                row.warnings.append("aperture piece vanished with XY compensation %.3f mm" % offset)
+            continue
+        out.extend(res.Faces)
+    return out
 
 
 def _bbox_tuple(face):
@@ -399,11 +420,14 @@ def build(obj, solids=True):
                 _value(obj.WindowpaneMaxCell),
             )
             row.scale = (row.scale + " " if row.scale else "") + "%d panes" % len(pieces)
+        # report metrics describe the designed opening, before XY compensation
         metrics = [sc.ApertureMetrics(f.Area, f.Length, face_min_width(f)) for f in pieces]
         row.area_ratio, row.min_width, warns = sc.check_aperture(metrics, settings)
         row.warnings.extend(warns)
         row.final_area = sum(m.area for m in metrics)
         row.volume_pct = sc.volume_pct(row.area, row.final_area, thickness, settings.reference_thickness)
+        pieces = compensate(pieces, settings.compensation, row)
+        row.model_area = sum(f.Area for f in pieces)
         out.apertures.extend(pieces)
     out.warnings.extend(sc.summarize(out.rows, settings))
     if mirror:
@@ -427,6 +451,10 @@ def build(obj, solids=True):
         if len(plate2d.Faces) != 1:
             out.warnings.append("apertures split the plate into %d pieces" % len(plate2d.Faces))
     out.opening_count = sum(len(f.Wires) - 1 for f in plate2d.Faces) - len(hole_faces)
+    if out.opening_count < len(out.apertures):
+        hint = " (XY compensation %.3f mm)" % settings.compensation if settings.compensation > 0 else ""
+        out.warnings.append("%d apertures cut only %d openings: some overlap or touch%s"
+                            % (len(out.apertures), out.opening_count, hint))
     out.plate2d = plate2d
     if not solids:
         return out
@@ -520,6 +548,8 @@ class Stencil(StatelessProxy):
           "Minimum printable opening = factor x nozzle", sc.DEFAULT_MIN_OPENING_FACTOR)
         a(obj, "App::PropertyLength", "MinOpening", "Print", "Minimum printable opening (computed)",
           mode=1, output=True)
+        a(obj, "App::PropertyDistance", "PrintXYCompensation", "Print", XY_COMPENSATION_DOC,
+          sc.DEFAULT_XY_COMPENSATION)
 
         if "SizeMode" not in obj.PropertiesList:
             a(obj, "App::PropertyEnumeration", "SizeMode", "Size",
@@ -582,6 +612,7 @@ class Stencil(StatelessProxy):
         a(obj, "App::PropertyStringList", "Warnings", "Result", "Build warnings", mode=1, output=True)
         a(obj, "App::PropertyStringList", "Report", "Result",
           "Per-pad report, tab separated: " + ", ".join(sc.REPORT_COLUMNS), mode=1, output=True)
+        bambu.ensure_properties(obj)
         Stencil.update_modes(obj)
 
     @staticmethod
@@ -594,14 +625,15 @@ class Stencil(StatelessProxy):
         printed = obj.StencilType == "Printed"
         obj.setEditorMode("Thickness", 1 if printed else 0)
         for name in ("LayerHeight", "LayerCount", "ReferenceThickness", "ScalingMode", "NozzleDiameter",
-                     "MinOpeningFactor", "MinOpening"):
+                     "MinOpeningFactor", "MinOpening", "PrintXYCompensation"):
             if name in obj.PropertiesList:
                 obj.setEditorMode(name, (1 if name == "MinOpening" else 0) if printed else 2)
+        bambu.set_modes(obj, hidden=not printed)
 
     def onChanged(self, obj, prop):
         if "Restore" in obj.State:
             return  # loading a document: keep the saved values
-        if prop in ("StencilType", "LayerHeight", "LayerCount"):
+        if prop in ("StencilType", "LayerHeight", "LayerCount", "UseRaft"):
             Stencil.update_modes(obj)
             if "LayerCount" in obj.PropertiesList and "Thickness" in obj.PropertiesList:
                 if obj.StencilType == "Printed" and obj.LayerCount >= 1 and _value(obj.LayerHeight) > 0:
@@ -624,6 +656,9 @@ class Stencil(StatelessProxy):
         set_if_changed(obj, "Warnings", list(result.warnings))
 
     def onDocumentRestored(self, obj):
+        if "PrintXYCompensation" not in obj.PropertiesList:
+            # documents from before XY compensation keep their geometry
+            add_property(obj, "App::PropertyDistance", "PrintXYCompensation", "Print", XY_COMPENSATION_DOC, 0.0)
         self.ensure_properties(obj)
 
 

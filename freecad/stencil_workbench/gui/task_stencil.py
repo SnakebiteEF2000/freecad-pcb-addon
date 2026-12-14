@@ -14,32 +14,39 @@ from PySide import QtCore, QtGui
 from ..core import alignment as al
 from ..core import apertures as ap
 from ..core import scaling as sc
-from ..fcad import source
+from ..fcad import bambu, source
 
 TABS = (
     ("Stencil", ("StencilType", "Side", "Thickness", "SizeMode", "Border", "OuterSizeX", "OuterSizeY", "CornerRadius")),
     ("Print", ("LayerHeight", "LayerCount", "ReferenceThickness", "ScalingMode", "NozzleDiameter",
-               "MinOpeningFactor", "MinAreaRatio")),
+               "MinOpeningFactor", "MinAreaRatio", "PrintXYCompensation")),
     ("Apertures", ("GlobalApertureOffset", "WindowpaneEnabled", "WindowpaneMinArea", "WindowpaneWebWidth",
                    "WindowpaneGridX", "WindowpaneGridY", "WindowpaneMaxCell")),
     ("Alignment", ("AlignmentMode", "PocketClearance", "PocketDepth", "RimHeight", "RimWidth", "RimClearance",
                    "AlignmentPins", "PinClearance", "PinLength")),
     ("Mounting && label", ("MountingHoles", "MountingHoleDiameter", "MountingHoleInset", "LabelText", "LabelSize",
                            "LabelDepth", "LabelFont")),
+    ("Bambu", bambu.PROPERTY_NAMES),
 )
-REPORT_SHOWN = ("pad", "component", "area_mm2", "final_mm2", "volume_pct", "area_ratio", "min_width", "scale",
-                "override", "warnings")
+REPORT_SHOWN = ("pad", "component", "area_mm2", "final_mm2", "model_mm2", "volume_pct", "area_ratio", "min_width",
+                "scale", "override", "warnings")
 REPORT_HEADERS = {
     "pad": "Pad",
     "component": "Ref",
     "area_mm2": "Area mm²",
     "final_mm2": "Final mm²",
+    "model_mm2": "Model mm²",
     "volume_pct": "Paste %",
     "area_ratio": "Area ratio",
     "min_width": "Width mm",
     "scale": "Scale",
     "override": "Override",
     "warnings": "Warnings",
+}
+REPORT_TIPS = {
+    "final_mm2": "Designed opening after scaling: what should come out of the printer. Paste %, area ratio and "
+                 "width are computed on it",
+    "model_mm2": "Opening in the model: the final opening grown by PrintXYCompensation on each side",
 }
 WARN_BRUSH = QtGui.QBrush(QtGui.QColor(255, 236, 200))
 OFF_BRUSH = QtGui.QBrush(QtGui.QColor(225, 225, 225))
@@ -174,6 +181,8 @@ class StencilTaskPanel:
         self.props.widgets["StencilType"].currentIndexChanged.connect(self._update_enabled)
         self.props.widgets["LayerHeight"].valueChanged.connect(self._update_enabled)
         self.props.widgets["LayerCount"].valueChanged.connect(self._update_enabled)
+        if "UseRaft" in self.props.widgets:
+            self.props.widgets["UseRaft"].toggled.connect(self._update_enabled)
         self._update_enabled()
         self.refresh()
 
@@ -204,6 +213,9 @@ class StencilTaskPanel:
         lay.addWidget(self.only_warnings)
         self.table = QtGui.QTableWidget(0, len(REPORT_SHOWN))
         self.table.setHorizontalHeaderLabels([REPORT_HEADERS[c] for c in REPORT_SHOWN])
+        for c, key in enumerate(REPORT_SHOWN):
+            if key in REPORT_TIPS:
+                self.table.horizontalHeaderItem(c).setToolTip(REPORT_TIPS[key])
         self.table.setSortingEnabled(False)
         self.table.verticalHeader().setVisible(False)
         self.table.setToolTip("Edit the Override column (off or an offset in mm) and press Apply")
@@ -237,8 +249,12 @@ class StencilTaskPanel:
         if printed:
             w["Thickness"].setValue(w["LayerHeight"].value() * w["LayerCount"].value())
         for name in ("LayerHeight", "LayerCount", "ReferenceThickness", "ScalingMode", "NozzleDiameter",
-                     "MinOpeningFactor"):
+                     "MinOpeningFactor", "PrintXYCompensation"):
             w[name].setEnabled(printed)
+        raft = "UseRaft" in w and w["UseRaft"].isChecked()
+        for name in bambu.PROPERTY_NAMES:
+            if name in w:
+                w[name].setEnabled(printed and (raft or name not in bambu.RAFT_PROPERTIES))
 
     def refresh(self):
         self._fill_report()

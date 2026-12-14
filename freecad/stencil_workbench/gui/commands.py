@@ -98,12 +98,69 @@ def _create_jig():
     Gui.Selection.addSelection(obj)
 
 
+def _create_calibration():
+    import FreeCAD as App
+
+    from ..fcad import calibration
+
+    st = _selected_stencil()
+    doc = st.Document if st is not None else (App.ActiveDocument or App.newDocument("Calibration"))
+    doc.openTransaction("Create XY calibration plate")
+    obj = calibration.make_calibration(doc, st)
+    doc.recompute()
+    doc.commitTransaction()
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(obj)
+    App.Console.PrintMessage(
+        "Calibration plate %s: %d openings, %.2f mm thick%s\n"
+        % (obj.Label, obj.FeatureCount, obj.Thickness.Value, " (settings from %s)" % st.Label if st else ""))
+
+
 def _export_target(fmt):
+    solid_formats = ("STEP", "STL", "3MF")
     for o in Gui.Selection.getSelection():
         t = getattr(o, "Type", "")
-        if t == "StencilStencil" or (t == "StencilJig" and fmt in ("STEP", "STL", "3MF")):
+        if t == "StencilStencil" or (t in ("StencilJig", "StencilCalibration") and fmt in solid_formats):
             return o
     return None
+
+
+def _bambu_target():
+    for o in Gui.Selection.getSelection():
+        t = getattr(o, "Type", "")
+        if (t == "StencilStencil" and o.StencilType == "Printed") or t == "StencilCalibration":
+            return o
+    return None
+
+
+def _export_bambu():
+    import os
+
+    import FreeCAD as App
+    from PySide import QtGui
+
+    from ..fcad import bambu
+
+    obj = _bambu_target()
+    if obj is None:
+        return
+    start_dir = os.path.dirname(obj.Document.FileName) if obj.Document.FileName else os.path.expanduser("~")
+    default = os.path.join(start_dir, obj.Label.replace(" ", "_") + "_bambu.3mf")
+    path, _ = QtGui.QFileDialog.getSaveFileName(
+        Gui.getMainWindow(), "Export Bambu Studio project", default, "Bambu Studio project (*.3mf)"
+    )
+    if not path:
+        return
+    if not path.lower().endswith(".3mf"):
+        path += ".3mf"
+    try:
+        info = bambu.export_project(obj, path)
+    except Exception as exc:
+        App.Console.PrintError("Bambu export failed: %s\n" % exc)
+        return
+    App.Console.PrintMessage("Exported %s to %s: %s\n" % (obj.Label, path, bambu.describe(info)))
+    for w in info["warnings"]:
+        App.Console.PrintWarning("Bambu export: %s\n" % w)
 
 
 def _export(fmt):
@@ -136,9 +193,9 @@ def _export(fmt):
 
 
 _EXPORT_TIPS = {
-    "STEP": "Export the selected stencil or jig as STEP (B-rep)",
-    "STL": "Export the selected stencil or jig as STL mesh for slicing",
-    "3MF": "Export the selected stencil or jig as 3MF mesh for slicing",
+    "STEP": "Export the selected stencil, jig or calibration plate as STEP (B-rep)",
+    "STL": "Export the selected stencil, jig or calibration plate as STL mesh for slicing",
+    "3MF": "Export the selected stencil, jig or calibration plate as 3MF mesh for slicing",
     "DXF": "Export the stencil's 2D cut layout (outline, openings, holes; board and label for reference) as DXF R12",
     "SVG": "Export the stencil's 2D cut layout as SVG (mm)",
 }
@@ -174,6 +231,22 @@ _COMMANDS = {
         _create_jig,
         lambda: _no_task_dialog() and _selected_stencil() is not None,
     ),
+    "Stencil_CreateCalibration": _Command(
+        "StencilCalibration.svg",
+        "Create XY calibration plate",
+        "Create a plate with slots, square and round holes of labelled widths to measure the printer's XY "
+        "shrink (PrintXYCompensation); with a stencil selected it uses that stencil's layer and Bambu settings",
+        _create_calibration,
+        _no_task_dialog,
+    ),
+    "Stencil_ExportBambu": _Command(
+        "StencilExportBambu.svg",
+        "Export Bambu Studio project...",
+        "Export the selected printed stencil or calibration plate as a Bambu Studio project (P1S/P1P, PETG) "
+        "with the stencil print profile",
+        _export_bambu,
+        lambda: _bambu_target() is not None,
+    ),
 }
 
 # Command names shown in the toolbar and menu, in order.
@@ -186,9 +259,10 @@ for _fmt in ("STEP", "STL", "3MF", "DXF", "SVG"):
         lambda f=_fmt: _export_target(f) is not None,
     )
 
-_EXPORTS = ["Stencil_Export" + f for f in ("STEP", "STL", "3MF", "DXF", "SVG")]
-TOOLBAR = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig", "Separator"] + _EXPORTS
-MENU = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig", "Separator"] + _EXPORTS
+_EXPORTS = ["Stencil_Export" + f for f in ("STEP", "STL", "3MF", "DXF", "SVG")] + ["Stencil_ExportBambu"]
+_CREATE = ["Stencil_Import", "Stencil_Create", "Stencil_Edit", "Stencil_CreateJig", "Stencil_CreateCalibration"]
+TOOLBAR = _CREATE + ["Separator"] + _EXPORTS
+MENU = _CREATE + ["Separator"] + _EXPORTS
 
 
 def register():

@@ -1,0 +1,12 @@
+{
+    "type": "filament",
+    "name": "Generic PETG HF @BBL P1P",
+    "inherits": "Generic PETG @base",
+    "from": "system",
+    "setting_id": "T7",
+    "instantiation": "true",
+    "filament_id": "GFG96",
+    "compatible_printers": [
+        "Bambu Lab P1P 0.4 nozzle"
+    ]
+}

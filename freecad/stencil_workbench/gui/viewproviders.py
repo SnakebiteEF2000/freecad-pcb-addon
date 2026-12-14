@@ -97,11 +97,16 @@ class ViewProviderJig(_ViewProvider):
     ICON = "StencilJig.svg"
 
 
+class ViewProviderCalibration(_ViewProvider):
+    ICON = "StencilCalibration.svg"
+
+
 _KINDS = {
     "source": (ViewProviderPcbSource, BOARD_COLOR, 60),
     "preview": (ViewProviderLayerPreview, None, 0),
     "stencil": (ViewProviderStencil, STENCIL_COLOR, 0),
     "jig": (ViewProviderJig, JIG_COLOR, 0),
+    "calibration": (ViewProviderCalibration, STENCIL_COLOR, 0),
 }
 
 

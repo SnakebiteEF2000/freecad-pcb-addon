@@ -1,0 +1,20 @@
+{
+    "type": "machine",
+    "name": "fdm_machine_common",
+    "from": "system",
+    "instantiation": "false",
+    "printer_technology": "FFF",
+    "printable_area": [
+        "0x0",
+        "200x0",
+        "200x200",
+        "0x200"
+    ],
+    "nozzle_diameter": [
+        "0.4"
+    ],
+    "machine_start_gcode": "G28",
+    "printer_extruder_variant": [
+        "Direct Drive Standard"
+    ]
+}
