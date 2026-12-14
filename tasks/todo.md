@@ -11,7 +11,7 @@
 - Parametric FeaturePython objects (recompute on property change)
 
 ## Milestones
-- [x] M1 Scaffold: package.xml, workbench, icons, project setup (.gitignore, LICENSE placeholder, CONTRIBUTING, CI)
+- [x] M1 Scaffold: package.xml, workbench, icons, project setup (.gitignore, LICENSE, CONTRIBUTING, CI)
   - Deviation: new-style namespace package `freecad/stencil_workbench/` with `init_gui.py` (FreeCAD loads it as an Ext mod via pkgutil; verified loader source in FreeCAD 26.3) instead of `InitGui.py` + `freecad/stencil/`. Icons live in `freecad/stencil_workbench/resources/icons/` so they ship with the package.
 - [x] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
   - `core/gerber.py` + `core/geometry.py`; pads get ids `<ref>#<k>` from %TO.C% (else `P<n>`); arcs become inscribed polygons (<= 1 um chord error)
@@ -62,3 +62,4 @@ Branch `feat/bambu-export` from `main`, one PR (text in `tasks/prs/feat/bambu-ex
 - [x] README (compensation, calibration procedure, Bambu export, raft trade-off), CONTRIBUTING, lessons
 - [x] `core/scaling.max_inset`: insets below 1e-9 mm count as none (pads exactly at the min opening no longer flip between "not inset" and "inset 0.000 mm")
 - [x] Verified: pytest, smoke, offscreen GUI, Bambu CLI slices of the smoke exports and of all 48 printer x filament x plate x raft combinations
+- [x] Full LGPL-2.1 text in LICENSE (verbatim from gnu.org)
