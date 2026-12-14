@@ -282,11 +282,9 @@ def export_stage(doc):
     import Mesh
     import Part
 
-    t = stage("exports to %s" % OUT)
-    targets = [doc.getObject(n) for n in ("Stencil", "StencilAlign", "StencilJig")]
-    for obj in targets:
+    def export_solids(obj, tag):
         for fmt in ("STEP", "STL", "3MF"):
-            path = os.path.join(OUT, "%s%s" % (obj.Name, export.EXTENSIONS[fmt]))
+            path = os.path.join(OUT, "%s%s" % (tag, export.EXTENSIONS[fmt]))
             export.export(obj, fmt, path)
             if fmt == "STEP":
                 back = Part.read(path)
@@ -296,7 +294,18 @@ def export_stage(doc):
                 m = Mesh.Mesh(path)
                 ok = m.CountFacets > 0 and m.isSolid() and not m.hasNonManifolds()
                 detail = "%d bytes, %d facets, closed=%s" % (os.path.getsize(path), m.CountFacets, m.isSolid())
-            check("%s %s" % (obj.Name, fmt), ok, detail)
+            check("%s %s" % (tag, fmt), ok, detail)
+
+    t = stage("exports to %s" % OUT)
+    export_solids(doc.getObject("Stencil"), "Stencil")
+    export_solids(doc.getObject("StencilJig"), "StencilJig")
+    align = doc.getObject("StencilAlign")  # alignment pins on; every mode in turn, then back to None for the jig
+    for mode in ("None", "Pocket", "Rim"):
+        align.AlignmentMode = mode
+        doc.recompute()
+        export_solids(align, "StencilAlign_%s_pins" % mode)
+    align.AlignmentMode = "None"
+    doc.recompute()
     st = doc.getObject("Stencil")
     dxf = export.export(st, "DXF", os.path.join(OUT, "Stencil.dxf"))
     with open(dxf) as fh:

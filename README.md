@@ -1,6 +1,6 @@
 # FreeCAD Solder Stencil Workbench
 
-A FreeCAD 1.0+ workbench that imports KiCad Gerber and Excellon output and builds parametric solder-paste stencils, either 3D-printed or metal/laser-cut.
+A FreeCAD workbench (tested with FreeCAD 26.3; declared minimum 1.0) that imports KiCad Gerber and Excellon output and builds parametric solder-paste stencils, either 3D-printed or metal/laser-cut.
 
 ## Features
 
@@ -25,9 +25,9 @@ A FreeCAD 1.0+ workbench that imports KiCad Gerber and Excellon output and build
 
 ## Install
 
-FreeCAD loads add-ons from its user `Mod` directory. To find yours, run `App.getUserAppDataDir()` in the FreeCAD Python console and append `Mod`. On macOS with FreeCAD 26.3 it is `~/Library/Application Support/FreeCAD/v26-3/Mod`. Older releases use `~/Library/Application Support/FreeCAD/Mod`; on Linux it is `~/.local/share/FreeCAD/Mod` (or `.../v1-x/Mod`).
+FreeCAD loads add-ons from its user `Mod` directory. To find yours, run `App.getUserAppDataDir()` in the FreeCAD Python console and append `Mod`. On macOS with FreeCAD 26.3 it is `~/Library/Application Support/FreeCAD/v26-3/Mod`. Other releases and platforms use different paths, so check with that command.
 
-- **Addon Manager**: add `https://github.com/SnakebiteEF2000/freecad-pcb-addon` as a custom repository (branch `main`) in *Edit → Preferences → Addon Manager*, then install *Solder Stencil*.
+- **Addon Manager** (not yet tested): add `https://github.com/SnakebiteEF2000/freecad-pcb-addon` as a custom repository (branch `main`) in *Edit → Preferences → Addon Manager*, then install *Solder Stencil*.
 - **Development checkout**: link the checkout into the `Mod` directory:
 
   ```sh

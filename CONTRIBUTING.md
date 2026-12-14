@@ -20,8 +20,10 @@ Keep geometry decisions (what to cut, how much to shrink, which warnings to rais
 python3 -m venv .venv && .venv/bin/pip install pytest
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest
 
-# headless FreeCAD end-to-end test (FreeCAD 1.0 or newer); -M loads the addon from the checkout
-STENCIL_SMOKE_OUT=/tmp/stencil-smoke freecadcmd -M "$PWD" tests/fc_smoke.py
+# headless FreeCAD end-to-end test (FreeCAD 1.0 or newer); -M loads the addon from the checkout,
+# FREECAD_USER_HOME keeps your real FreeCAD profile untouched
+FREECAD_USER_HOME=/tmp/fc-home STENCIL_SMOKE_OUT=/tmp/stencil-smoke \
+    freecadcmd -M "$PWD" tests/fc_smoke.py
 
 # GUI check without a window; FREECAD_USER_HOME keeps your real FreeCAD profile untouched
 FREECAD_USER_HOME=/tmp/fc-home QT_QPA_PLATFORM=offscreen STENCIL_GUI_OUT=/tmp/gui.txt \

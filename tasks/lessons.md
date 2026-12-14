@@ -11,3 +11,5 @@ Format: [date] | what went wrong | rule to prevent it
 [2026-12-14] | Expected a smoke-test warning from intuition (area ratio) that the numbers did not produce | Compute the expected value from the fixture before writing the assertion
 [2026-12-14] | 3D boolean cuts per hole made recompute slow (~2.4 s) | Cut openings and holes in 2D, extrude once; keep 3D booleans for features that are really 3D (label engraving, underside parts)
 [2026-12-14] | FreeCAD Gui.Control.activeTaskDialog() returns a C++ wrapper, not the Python panel | Keep a class-level reference to the open Python panel when tests need to drive it
+[2026-12-14] | A PR text claimed a pocket+pins export when the object had been reset to mode None earlier in the test | Check the object's state at the time of the check (and the numbers) before describing what a test covers
+[2026-12-14] | Assumed PYTHONDONTWRITEBYTECODE also applies inside FreeCAD; its Python runs with ignore_environment=1 | Expect __pycache__ after FreeCAD runs (git-ignored) and clean it; do not document env vars FreeCAD ignores
