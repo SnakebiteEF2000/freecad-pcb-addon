@@ -13,7 +13,8 @@
 ## Milestones
 - [x] M1 Scaffold: package.xml, workbench, icons, project setup (.gitignore, LICENSE placeholder, CONTRIBUTING, CI)
   - Deviation: new-style namespace package `freecad/stencil_workbench/` with `init_gui.py` (FreeCAD loads it as an Ext mod via pkgutil; verified loader source in FreeCAD 26.3) instead of `InitGui.py` + `freecad/stencil/`. Icons live in `freecad/stencil_workbench/resources/icons/` so they ship with the package.
-- [ ] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
+- [x] M2 Gerber parser (pure Python, unit-tested outside FreeCAD): units, FS, ADD C/R/O/P, AM macros, D01/D02/D03, G36/G37 regions, arcs G02/G03 + G75, LPD/LPC, step-repeat
+  - `core/gerber.py` + `core/geometry.py`; pads get ids `<ref>#<k>` from %TO.C% (else `P<n>`); arcs become inscribed polygons (<= 1 um chord error)
 - [ ] M3 Excellon parser: tools, holes, slots, units/zeros
 - [ ] M4 Gerber → Part geometry (faces/wires), KiCad job-file / filename auto-detection of layers
 - [ ] M5 Import command + layer preview (colored, non-solid copper/silk)
